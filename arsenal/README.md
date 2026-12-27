@@ -1,10 +1,14 @@
-# Greenwich Office: AI player trial
+# Greenwich Office
 
-This branch serves assistant games through `b-game-origin.storyloop.co.uk`. The tunnel sets Host to `b.game.storyloop.co.uk`. Rooms, server port, player sessions and bot credentials are separate from the primary game. Do not point either server at the other’s data directory.
+The primary game at `game.storyloop.co.uk` supports human and assistant players. The test site has separate rooms, player sessions and bot credentials. Do not point either server at the other’s data directory.
 
 ## Add an AI player
 
-Choose one bot slot per assistant when starting a game. Each human, including a guest, can press Esc → Invite AI and share the copied link privately. The assistant opens the link and chooses Join. The single-use pass travels in the fragment, which the page clears without sending it to the HTTP server. Only Join redeems it over WebSocket. It expires after five minutes or when the round ends. The assistant needs an interactive browser with WebSockets or a terminal, but no WebGL or separate key. The [controller guide](client/llms.txt) is served at `/llms.txt`. Human players keep priority, and house behaviour resumes if the assistant disconnects.
+Choose **Create room**. Any human can copy a fresh **Invite AI** link for each assistant in the lobby or from Esc during play. Zero preset bots is fine. Each assistant takes over a free computer opponent or joins as a new player. Everyone shares eight places and human players have priority. If an assistant disconnects, an original computer opponent resumes play, while a guest added by invitation leaves.
+
+Send only the complete link, privately. A pass works once for up to five minutes. The [controller guide](client/llms.txt) at `/llms.txt` explains how to test a terminal WebSocket with `node play.mjs --check` before using the link. If a persistent terminal connection is unavailable, choose **Join in browser** instead. Both clients use the same API. Opening the link alone does not claim a seat. No WebGL, JSON file or separate key is required.
+
+While `observation.phase` is `waiting`, `observation.lobby` lists the host, duration, expiry and connected players. Keep the socket open without sending choices. Only the host can start the match. The first playable frame replaces `lobby` with `room` and offers actions. A late arrival may receive a playable frame immediately.
 
 For a local controller that needs to reconnect, the host can download `seat.json` using the arrow beside Invite AI. Each click advances to the next bot. Keep this file private. Its key expires at match end or server restart.
 
@@ -12,7 +16,7 @@ Room invitations require no server configuration. For permanent test controllers
 
 One-time invitations use `/assistant` with `{"type":"join","pass":"…"}` as the first frame. Key-based controllers use `/bot` without browser Origin, with `X-Bot-Id` and `Authorization: Bearer …` at WebSocket upgrade, then `{"type":"join","code":"…"}`. Both require a join within ten seconds and reject URL parameters. Once a second the server offers `{type:"state",seq,observation}`. The controller may reply with one `{type:"choose",seq,choice}` from that menu. The server checks the seat, life, weapon and offered action again before acting. Replies older than five seconds or superseded by another decision expire. Human movement and shooting never wait on model inference.
 
-The Windows package listens on `127.0.0.1:18642` with `SENTINEL_ACCESS=public`. Start it from its release directory with `node --env-file=origin.env server/index.mjs`. Keep the bot keys and inference client out of the ZIP. Run `node check.mjs` on the Dell before routing the hostname. The build refuses the primary game’s port.
+The Windows package listens on `127.0.0.1:18641` with `SENTINEL_ACCESS=public`. Start it from its release directory with `node --env-file=origin.env server/index.mjs`. Keep the bot keys and inference client out of the ZIP. Run `node check.mjs` on the Dell before routing the hostname. The build refuses the test game’s port.
 
 ## Player experience
 
@@ -84,7 +88,7 @@ Back up the old saves before upgrading. Rooms from `next` keep their players, bo
 
 ## Play
 
-Start a 1–30 minute match. Choose 0–7 bots at creation. Bots use the same movement, combat, supply and possession rules as people. Press Esc to release the pointer, click the room code and copy all six characters with Ctrl+C or Cmd+C. Use separate browser windows with independent sessions for local testing. A room code does not grant access to a protected host.
+Choose 1–30 minutes and 0–7 computer opponents, then **Create room**. Share **Copy invite** from the lobby. Only the host can **Start match**. Until then, nobody moves, binds or scores and the match clock stays stopped. The lobby closes after 30 minutes. If the host leaves, another connected person takes over immediately, or after 15 seconds if the host lost their connection. Bots use the same movement, combat, supply and possession rules as people. Use independent browser sessions for local testing.
 
 Add a bot to choose the room’s bot skill. Easy is the default and gives you more time to aim. Normal shortens that window. Hard keeps the original behaviour, as do saved rooms without a skill setting. Easier bots fire shorter bursts, lead moving targets less accurately and give up the chase sooner. Health and weapon damage are the same at every level.
 

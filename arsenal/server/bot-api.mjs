@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { clearBot, directBot, observeBot, supportBot } from './bots.mjs';
-import { publicPlayers } from './match.mjs';
+import { addPlayer, connect, disconnect, publicPlayers } from './match.mjs';
 import { inSight, stairContacts } from './sightline.mjs';
 import { AMMO, EYE, HEALTH, WEAPONS, sightPitch } from '../shared/arms.mjs';
 import { OFFICE_DOOR, QUAY_DOORS, STANDS, inCabin, sightedPlayer } from '../shared/world.mjs';
@@ -32,9 +32,9 @@ function loadKeys(path) {
 }
 
 const keys = loadKeys(process.env.BOT_KEYS_FILE);
-const maxControllers = 16;
+const rosterLimit = 32;
 const pendingAssistants = new Set();
-const controllers = new Map();
+const connectedIds = new Set();
 const seats = new Map();
 const invitations = new WeakMap();
 const passes = new Map();
@@ -44,7 +44,7 @@ let sequence = 0;
 // same invitation again, but no keys enter room snapshots or disk saves.
 export function botInvites(match, host) {
   if (match.ended || match.players[0] !== host) return;
-  const bots = match.players.filter(p => p.bot);
+  const bots = match.players.filter(p => p.bot && !p.assistant);
   if (!bots.length) return;
   return bots.map(p => {
     if (!invitations.has(p)) invitations.set(p, randomBytes(32).toString('base64url'));
@@ -52,33 +52,38 @@ export function botInvites(match, host) {
   });
 }
 
-// Pending passes reserve a bot only against other passes. They neither change
-// the roster nor block a host key, a permanent controller or a human join.
+function houseBot(match, seat) {
+  return match.players.find(p => (!seat || p === seat) && p.bot && !p.assistant && p.online && !seats.has(p));
+}
+
+function admissionError(match) {
+  if (match.players.length >= rosterLimit) return 'Roster full';
+  if (match.players.filter(p => p.online || p.releaseAt).length >= match.bodies.length) return 'Game full';
+}
+
+// Links grant a chance to join, never a reservation. Check again at redemption.
 export function inviteAI(match, owner, now) {
-  if (!owner) return { message: 'Join a game first' };
+  if (!owner?.online || owner.bot) return { message: 'Join a game first' };
   if (match.ended || now >= match.endsAt) return { message: 'Game over' };
-  if (controllers.has(owner)) return { message: 'Your AI is already connected' };
-  const reserved = new Set();
+  const message = !houseBot(match) && admissionError(match);
+  if (message) return { message };
+  let pending = 0;
   for (const [pass, invite] of passes) {
     if (now >= invite.until) passes.delete(pass);
-    else if (invite.owner === owner) return { pass, until: invite.until };
-    else if (invite.match === match) reserved.add(invite.seat);
+    else if (invite.owner === owner) pending++;
   }
-  const bots = match.players.filter(p => p.bot);
-  if (!bots.length) return { message: 'Started without bots. Choose one bot per AI in the next game.' };
-  const seat = bots.find(p => p.online && !seats.has(p) && !reserved.has(p));
-  if (!seat) return { message: 'No free bot seats right now' };
-  if (controllers.size >= maxControllers) return { message: 'AI connections are busy. Try again shortly' };
+  // Bound unused credentials per sender, independently of active connections.
+  if (pending >= rosterLimit) return { message: 'Too many unused links. Try again shortly' };
   const pass = randomBytes(24).toString('base64url');
   const until = Math.min(match.endsAt, now + 300_000);
-  passes.set(pass, { match, owner, seat, until });
+  passes.set(pass, { match, owner, until });
   return { pass, until };
 }
 
 export function authorizeBot(req, matches) {
-  if (controllers.size >= maxControllers) return;
-  // Unauthenticated sockets must not exhaust slots for authenticated /bot clients.
-  if (req.url === '/assistant') return controllers.size + pendingAssistants.size < maxControllers && { assistant: true };
+  // Only unauthenticated handshakes have a separate limit. Joined controllers
+  // share the server socket ceiling and room capacity with human players.
+  if (req.url === '/assistant') return pendingAssistants.size < 16 && { assistant: true };
   const id = req.headers['x-bot-id'];
   let expected = keys.get(id), seat;
   const invite = /^seat:([A-HJ-NP-Z2-9]{6}):(\d+)$/.exec(id);
@@ -89,7 +94,7 @@ export function authorizeBot(req, matches) {
     if (!invitations.has(seat)) return;
     expected = digest(invitations.get(seat));
   }
-  if (!expected || controllers.has(id) || req.headers.origin !== undefined ||
+  if (!expected || connectedIds.has(id) || req.headers.origin !== undefined ||
       req.headersDistinct.authorization?.length !== 1) return;
   const auth = req.headers.authorization;
   if (auth.startsWith('Bearer ') && timingSafeEqual(expected, digest(auth.slice(7)))) return { id, seat };
@@ -101,17 +106,16 @@ export function releaseOrder(a, b) {
     Number(!!a.body) - Number(!!b.body) || a.score - b.score;
 }
 
-function revokePass(player) {
-  for (const [pass, invite] of passes) {
-    if (invite.seat === player || invite.owner === player) passes.delete(pass);
-  }
-}
-
 // Human admission and room expiry revoke the claim synchronously, even if
 // the close handshake outlives a bot's return to play.
 export function releaseBot(player) {
-  revokePass(player);
-  (player.bot ? seats : controllers).get(player)?.release();
+  if (player.bot) return seats.get(player)?.release();
+  for (const [pass, invite] of passes) if (invite.owner === player) passes.delete(pass);
+  for (const controller of seats.values()) if (controller.owner === player) controller.release();
+}
+
+export function startBots(match) {
+  for (const player of match.players) seats.get(player)?.state();
 }
 
 // Sample real physics at the browser broadcast rate: a complete jump can
@@ -204,18 +208,24 @@ export function controlBot(ws, { id, seat, assistant }, matches, pending, accept
   let ally = null;
   const offers = new Map();
   const recent = [];
-  const controller = { release, recent };
+  const controller = { release, recent, state };
   if (assistant) pendingAssistants.add(ws);
-  else controllers.set(id, controller);
+  else connectedIds.add(id);
 
   function detach() {
-    if (pendingAssistants.delete(ws) || controllers.get(id) !== controller) return;
-    controllers.delete(id);
+    ws.off('close', detach);
+    if (assistant) pendingAssistants.delete(ws);
+    else connectedIds.delete(id);
     clearInterval(timer);
     if (player) {
       seats.delete(player);
+      delete player.controlled;
       supportBot(player, null);
       clearBot(player);
+      if (player.assistant) {
+        disconnect(match, player, Date.now(), true);
+        match.shots = match.shots.filter(shot => shot.owner !== player.id);
+      }
     }
   }
 
@@ -244,6 +254,15 @@ export function controlBot(ws, { id, seat, assistant }, matches, pending, accept
     if (ws.bufferedAmount > 64 * 1024) return ws.terminate();
     const now = Date.now();
     if (!player.online || match.ended || now >= match.endsAt) return release();
+    const seq = ++sequence;
+    if (match.waiting) {
+      const { host, minutes, endsAt } = match;
+      const players = match.players.filter(p => p.online).map(p => ({
+        id: p.id, name: p.name, bot: !!p.bot, controlled: !!p.controlled,
+      }));
+      const observation = { phase: 'waiting', self: player.id, choices: [], lobby: { host, minutes, endsAt, players } };
+      return ws.send(JSON.stringify({ type: 'state', seq, observation }));
+    }
     const observation = observe(now);
     observation.self = player.id;
     observation.recent = recent.filter(e => now - e.at <= 8000);
@@ -256,7 +275,6 @@ export function controlBot(ws, { id, seat, assistant }, matches, pending, accept
       const seen = sightedPlayer(match, player, eye, direction);
       if (seen?.level === player.level) observation.aimed = { id: seen.id, name: seen.name };
     }
-    const seq = ++sequence;
     offers.set(seq, { until: now + 5000, floor: player.level, body: player.body, weapon: player.weapon,
       phase: observation.phase, choices: observation.choices });
     ws.send(JSON.stringify({ type: 'state', seq, observation }));
@@ -275,21 +293,28 @@ export function controlBot(ws, { id, seat, assistant }, matches, pending, accept
       if (assistant) {
         const invite = passes.get(msg.pass);
         if (!invite || now >= invite.until || !invite.owner.online) return ws.close(1008, 'Invalid or expired AI pass');
-        if (controllers.size >= maxControllers) return ws.close(1013, 'AI connections busy');
-        ({ match, seat, owner: id } = invite);
+        match = invite.match;
+        controller.owner = invite.owner;
       } else {
         if (typeof msg.code !== 'string') return ws.close(1008);
         match = matches.get(msg.code.trim().toUpperCase());
       }
-      if (match && !match.ended && now < match.endsAt) {
-        player = match.players.find(p => (!seat || p === seat) && p.bot && p.online && !seats.has(p));
+      if (!match || match.ended || now >= match.endsAt) return ws.close(1008, 'Game unavailable');
+      player = houseBot(match, seat);
+      if (assistant) {
+        if (!player) {
+          const error = admissionError(match);
+          if (error) return ws.close(1008, error);
+          player = addPlayer(match, 'AI', true);
+          player.name = `AI ${player.id}`;
+          player.assistant = true;
+          connect(player);
+        }
+        passes.delete(msg.pass);
+        pendingAssistants.delete(ws);
       }
       if (!player) return ws.close(1008, 'No available bot');
-      revokePass(player); // Also invalidate a pending pass if a raw key claims its seat first.
-      if (assistant) {
-        pendingAssistants.delete(ws);
-        controllers.set(id, controller);
-      }
+      Object.defineProperty(player, 'controlled', { value: true, configurable: true });
       controller.airborne = !!player.jumps;
       seats.set(player, controller);
       clearTimeout(pending);
@@ -299,7 +324,7 @@ export function controlBot(ws, { id, seat, assistant }, matches, pending, accept
     if (msg?.type !== 'choose') return ws.close(1008);
     if (!player.online || match.ended || now >= match.endsAt) return release();
     const { seq, choice } = msg;
-    if (offers.has(seq)) {
+    if (!match.waiting && offers.has(seq)) {
       const current = observe(now);
       const offer = offers.get(seq);
       // Each offered sequence gets one attempt. A late answer cannot

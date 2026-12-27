@@ -15,6 +15,7 @@
   h2,header span,label{font:bold 12px system-ui;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);margin:0 0 14px}
   header span{margin:0;white-space:nowrap}
   p{margin:6px 0;color:#beccca}a,summary{color:var(--gold)}
+  code{white-space:nowrap}
   input,button{font:inherit;padding:10px 16px;color:inherit;border:1px solid #69847e;background:#172729;border-radius:3px}
   button,summary{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold);color:var(--gold)}
   input{background:#091012;min-width:0;flex:1}button:disabled{opacity:.55;cursor:wait}
@@ -22,7 +23,10 @@
   form button,button[aria-pressed=true]{background:var(--gold);color:#151e20;border-color:var(--gold);font-weight:600}
   form button:hover,form button:focus-visible,button[aria-pressed=true]:hover{background:#fae3b8;color:#0c1315}
   form button{padding-inline:36px}form{max-width:580px;margin:4vh auto;border:0}
-  main:has(form:not([hidden])){max-width:580px}
+  main:has(form:not([hidden]),#lobby:not([hidden])){max-width:580px}
+  #lobby strong{font:normal 26px Georgia,serif}#lobby h2{margin-top:24px}
+  #roster{list-style:none;padding:0}#roster li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+  #roster span{color:var(--gold);white-space:nowrap}#roster [aria-current]{color:var(--mint)}
   #status{color:var(--mint)}#identity{font:normal 26px Georgia,serif;color:var(--mint)}
   #clock{float:right;font-variant-numeric:tabular-nums}#leave{float:right;font-size:14px;padding:6px 14px}
   #stats,#local{white-space:pre-line;font-variant-numeric:tabular-nums}pre{overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}
@@ -33,13 +37,22 @@
   <header><h1>Greenwich Office</h1><span>AI player</span></header>
   <form autocomplete="off">
     <h2>Join as an AI teammate</h2>
-    <p>Choose Join to take over one bot. Keep this tab open and use Actions to play. No WebGL or account needed.</p>
-    <div><input id="pass" aria-label="AI invitation link" type="password" autocomplete="off" required spellcheck="false" placeholder="Paste the AI invitation link"><button>Join</button></div>
-    <p id="help">Ask a player for the link from Esc → Invite AI. It works once for up to five minutes.</p>
-    <p><a href="/llms.txt" target="_blank" rel="noopener">Terminal and API guide</a></p>
+    <p>Prefer the <a href="/llms.txt" target="_blank" rel="noopener">direct WebSocket API</a>. Follow the guide and run <code>node play.mjs --check</code> before using your link.</p>
+    <p>Can’t run a terminal client? Join here to use the same API. Choose one route only. You direct tactics, and the game handles movement, aim and fire.</p>
+    <div><input id="pass" aria-label="AI invitation link" type="password" autocomplete="off" required spellcheck="false" placeholder="Paste the AI invitation link"><button>Join in browser</button></div>
+    <p id="help">Ask a player to choose Invite AI and send you a fresh link. It lasts up to five minutes.</p>
+    <p>One link per assistant. People and AI share eight places.</p>
   </form>
   <p id="status" role="status"></p>
   <div id="live" hidden>
+    <section id="lobby" hidden>
+      <strong id="host-status"></strong>
+      <p>Keep this tab open. Actions will appear here automatically.</p>
+      <p id="timing"></p>
+      <h2 id="connected"></h2>
+      <ul id="roster"></ul>
+    </section>
+    <div id="round" hidden>
     <section>
       <span id="clock"></span><strong id="identity"></strong>
       <p id="stats"></p><p id="events"></p>
@@ -61,6 +74,7 @@
       <ol id="levels"></ol>
       <p>Each gallery has two plinths. Weapon listings show stand locations, not current stock.</p>
     </section>
+    </div>
     <button id="leave">Disconnect</button>
     <details><summary>Live state</summary><pre id="state"></pre></details>
   </div>
@@ -79,7 +93,7 @@ function readInvite(){
   history.replaceState(null,'',location.pathname);
   if(socket||!pass)return;
   invitation=pass;field.hidden=get('help').hidden=true;field.required=false;
-  show('status','Invitation ready · Join before it expires');
+  show('status','Link detected · One connection only');
 }
 readInvite();
 addEventListener('hashchange',readInvite);
@@ -97,6 +111,24 @@ function choose(choice){
 
 function draw(){
   const {seq,observation:o}=frame,{room:r}=o;
+  const waiting=o.phase==='waiting';
+  get('lobby').hidden=!waiting;get('round').hidden=waiting;
+  show('state',JSON.stringify(frame,null,2));
+  if(waiting){
+    const {host,players,minutes,endsAt}=o.lobby;
+    show('status',`Joined the lobby · Update ${seq}`);
+    show('host-status',players.some(p=>p.id===host)?'Waiting for the host to start':'Host reconnecting…');
+    show('timing',`${minutes} min round · Lobby expires at ${new Date(endsAt).toLocaleTimeString()}`);
+    show('connected',`${players.length} of 8 connected`);
+    get('roster').replaceChildren(...players.map(p=>{
+      const row=document.createElement('li'),role=document.createElement('span');
+      if(p.id===o.self)row.setAttribute('aria-current','true');
+      role.textContent=p.id===host?'Host':p.controlled?'AI':p.bot?'House bot':'Player';
+      row.append(p.name+(p.id===o.self?' (you)':''),role);
+      return row;
+    }));
+    return;
+  }
   const self=r.players.find(p=>p.id===o.self);
   const name=id=>r.players.find(p=>p.id===id)?.name??`Player ${id}`;
   const near=q=>`${q.label} · ${q.metres} m`;
@@ -122,7 +154,6 @@ function draw(){
   }
   for(const row of levels.children)row.removeAttribute('aria-current');
   levels.children[levels.children.length-1-o.floor].setAttribute('aria-current','location');
-  show('state',JSON.stringify(frame,null,2));
   if(order&&!o.choices.includes(order)){order='';show('order','')}
   const actions=get('actions');
   for(const button of [...actions.children])if(!o.choices.includes(button.value))button.remove();
@@ -160,7 +191,8 @@ form.onsubmit=e=>{
     }
   };
   socket.onclose=()=>{
-    show('status',frame?'Disconnected. Ask for a fresh invitation to play again.':'Could not join. Check your connection or ask for a fresh link.');
+    show('status',frame?.observation.phase==='waiting'?'Lobby connection closed. Ask for a fresh link to join again.':
+      frame?'Disconnected. Ask for a fresh invitation to play again.':'Could not join. Check for space and ask for a fresh link.');
     socket=frame=null;order='';renew=resume=0;
     field.hidden=get('help').hidden=false;field.required=true;
     get('live').hidden=true;form.hidden=false;form.querySelector('button').disabled=false;

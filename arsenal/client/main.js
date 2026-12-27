@@ -107,7 +107,7 @@ renderer.shadowMap.autoUpdate=false;
 initActors();
 initCombatView();
 initUI({
-  create:(name,minutes,bots,difficulty)=>start({type:'create',name,minutes,bots,difficulty}),
+  create:(name,minutes,bots,difficulty)=>start({type:'create',name,minutes,bots,difficulty,waiting:true}),
   join:(name,code)=>start({type:'join',name,code}),
   rematch:ready=>{
     if(!match?.ended)return;
@@ -132,7 +132,6 @@ function send(message){
 function start(request){
   if(socket||session)return;
   _unlockSound();
-  capture();
   connectRoom(request);
 }
 function leave(explicit=false){
@@ -188,6 +187,7 @@ function connectRoom(request){
         events.push(msg.shot);
       }
     }else if(msg.type==='state'){
+      if(msg.waiting&&msg.ended){connectionFailed('Lobby closed');return}
       // Every welcome, including a resume or rematch, starts with a full state.
       if(msg.sameItems){
         msg.bodies=match.bodies;msg.weapons=match.weapons;
@@ -204,12 +204,14 @@ function connectRoom(request){
         keys.delete('Space');
         input.yaw=p.yaw;input.pitch=p.pitch;
       }
+      const entering=!msg.waiting&&!msg.ended&&(!match||match.waiting);
       me=p;match=msg;receivedAt=performance.now();
       if(!document.hidden)for(const e of msg.events){
         if(e.type!=='fire'||e.id!==earlyShot?.shot.id)events.push(e);
       }
       earlyShot=null;
-      state=msg.ended?'over':'playing';
+      state=msg.ended?'over':msg.waiting?'waiting':'playing';
+      if(entering&&document.hasFocus()&&!document.pointerLockElement)capture();
       // A held mouse button must not transfer to another weapon or life.
       if(resetTrigger||(!p.mag&&input.fire)){
         input.fire=false;interaction=null;updateControls();
@@ -456,7 +458,9 @@ function frame(){
   if(match&&me){
     const snapshot={...match,events,now:match.now+now-receivedAt};
     events=[];
-    if(!match.ended){
+    if(match.waiting){
+      drawLobby(elapsed);drawUI(snapshot,me,'');
+    }else if(!match.ended){
       const predicted=predictActor(snapshot,me,input,dt);
       if(earlyShot)Object.assign(predicted,earlyShot.feedback);
       if(level!==predicted.level)selectLevel(predicted.level);

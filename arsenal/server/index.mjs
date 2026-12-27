@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { authorizeBot, botInvites, controlBot, inviteAI, recordBot, releaseBot, releaseOrder } from './bot-api.mjs';
+import { authorizeBot, botInvites, controlBot, inviteAI, recordBot, releaseBot, releaseOrder, startBots } from './bot-api.mjs';
 import { serve } from './http.mjs';
 import { initCombat } from './combat.mjs';
 import { STANDS } from '../shared/world.mjs';
@@ -13,8 +13,8 @@ import { act, addPlayer, connect, createMatch, deadlines, disconnect, input, new
 
 const port = Number(process.env.PORT ?? 8787);
 const published = process.env.SENTINEL_ACCESS === 'public';
-if (port === 18641) throw Error('This release cannot use port 18641');
-if (!published && (process.env.SENTINEL_ACCESS !== undefined || port === 18642)) {
+if (port === 18642) throw Error('This release cannot use port 18642');
+if (!published && (process.env.SENTINEL_ACCESS !== undefined || port === 18641)) {
   throw Error('This release requires explicit public mode on the tunnel port');
 }
 const dir = process.env.DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url));
@@ -121,7 +121,10 @@ for (const file of readdirSync(dir)) {
     p.recoilAt ??= 0;
     // Let deadlines check for vacancies before reconnecting displaced bots.
     if (!p.online) continue;
-    if (p.bot) connect(p);
+    if (p.assistant) {
+      disconnect(match, p, now, true);
+      match.shots = match.shots.filter(shot => shot.owner !== p.id);
+    } else if (p.bot) connect(p);
     else disconnect(match, p, now);
   }
   deadlines(match, now);
@@ -136,7 +139,7 @@ let resetAt = Date.now() + 60_000;
 const retryAfter = () => Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
 function budget(req) {
   const { host } = req.headers;
-  if (published ? host !== 'b.game.storyloop.co.uk' : !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return;
+  if (published ? host !== 'game.storyloop.co.uk' : !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return;
   const ip = req.headers['cf-connecting-ip'];
   return currentBudget(published && isIP(ip) ? ip : req.socket.remoteAddress);
 }
@@ -185,8 +188,7 @@ server.on('upgrade', (req, socket, head) => {
     return socket.end(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfter()}\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   }
   if (wss.clients.size >= 96) return deny();
-  // The tunnel rewrites Host to the B hostname, including on its direct alias.
-  const sameOrigin = published ? origin === `https://${host}` || origin === 'https://b-game-origin.storyloop.co.uk'
+  const sameOrigin = published ? origin === `https://${host}`
     : origin === undefined || origin === `http://${host}`;
   if (req.url === '/assistant' && origin !== undefined && !sameOrigin) return deny();
   const bot = controller && authorizeBot(req, matches);
@@ -270,6 +272,19 @@ wss.on('connection', (ws, limits, bot) => {
     if (player) {
       if (msg.type === 'leave') { detach(true); return ws.close(); }
       advanceDeadlines(match, now);
+      if (match.waiting) {
+        // No queued movement or claims, even from a client that skips the lobby.
+        if (match.ended || msg.type !== 'start' || msg.code !== match.code || player.id !== match.host) return;
+        delete match.waiting;
+        delete match.host;
+        // Someone who left before the game has no score or rematch vote.
+        match.players = match.players.filter(p => p.online || p.releaseAt || (p.bot && !p.assistant));
+        match.endsAt = now + match.minutes * 60_000;
+        save(match, now);
+        broadcast(match, now);
+        startBots(match);
+        return;
+      }
       if (match.ended && msg.type === 'rematch' && ws.canReplay && msg.code === match.code) {
         if (ws.ready === (msg.ready === true)) return;
         ws.ready = msg.ready === true;
@@ -330,7 +345,7 @@ wss.on('connection', (ws, limits, bot) => {
       if (msg.bots && msg.difficulty !== undefined && !['easy', 'normal', 'hard'].includes(msg.difficulty)) return error('Choose Easy, Normal or Hard');
       const problem = roomLimit(limits);
       if (problem) return error(problem);
-      match = createMatch(newCode(), msg.minutes, now);
+      match = createMatch(newCode(), msg.minutes, now, msg.waiting === true);
       if (msg.bots) match.difficulty = msg.difficulty ?? 'easy';
       matches.set(match.code, match);
     } else if (msg.type === 'join' || msg.type === 'resume') {
@@ -385,6 +400,10 @@ setInterval(() => {
       if (match.ended) continue;
       advanceDeadlines(match, now);
       if (match.ended) continue;
+      if (match.waiting) {
+        if (tick % 15 === 0) broadcast(match, now);
+        continue;
+      }
       const first = match.events.length;
       let changed = step(match, now);
       // No reservation: try in arrival order after movement, with the same range checks.

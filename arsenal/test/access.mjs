@@ -21,14 +21,14 @@ test('public origin admits only the game host and same-origin sockets, with priv
   });
   const [line] = await once(child.stdout, 'data');
   const base = line.toString().trim().split(' ').at(-1);
-  const host = 'b.game.storyloop.co.uk', origin = `https://${host}`;
+  const host = 'game.storyloop.co.uk', origin = `https://${host}`;
   async function status(path, headers) {
     const [res] = await once(get(base + path, { headers }), 'response');
     res.resume();
     return res.statusCode;
   }
   assert.equal(await status('/', { host }), 200);
-  assert.equal(await status('/', { host: 'game.storyloop.co.uk' }), 403);
+  assert.equal(await status('/', { host: 'b.game.storyloop.co.uk' }), 403);
   assert.equal(await status('/', { host: 'other.invalid' }), 403);
   // Changing the game must not invalidate the player's cached audio or engine.
   for (const [library, importer] of [['sound.mjs', 'game.mjs'], ['three.min.js', 'index.html']]) {
@@ -44,7 +44,7 @@ test('public origin admits only the game host and same-origin sockets, with priv
     assert.ok(Buffer.concat(chunks).equals(bytes));
     assert.equal(await status(path.replace(id, '0'.repeat(24)), { host }), 404);
   }
-  for (const value of [undefined, 'null', 'https://game.storyloop.co.uk', `http://${host}`]) {
+  for (const value of [undefined, 'null', 'https://b.game.storyloop.co.uk', `http://${host}`]) {
     const socket = new WebSocket(base + '/ws', { headers: { host }, origin: value });
     const [, response] = await once(socket, 'unexpected-response');
     response.destroy();
@@ -65,7 +65,7 @@ test('public origin admits only the game host and same-origin sockets, with priv
   const a = await open();
   const identity = await request(a, start);
   assert.match(identity.code, /^[A-HJ-NP-Z2-9]{6}$/);
-  assert.equal(await status(`/data-bots/${identity.code}.json`, { host }), 404);
+  assert.equal(await status(`/data-public/${identity.code}.json`, { host }), 404);
   const b = await open();
   assert.equal((await request(b, { type: 'resume', code: identity.code, token: 'wrong' })).type, 'error');
   const joined = once(a, 'message');

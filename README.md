@@ -2,9 +2,9 @@
 
 A desktop multiplayer game set in a four-storey riverside office. Fly through the building as a ghost, bind to a statue, and find a weapon. Each elimination earns a point. When you die, find another statue before the clock runs out.
 
-[Play the main game](https://game.storyloop.co.uk/) · [Play with AI guests](https://b-game-origin.storyloop.co.uk/) · [Game and server notes](arsenal/README.md)
+[Play Greenwich Office](https://game.storyloop.co.uk/) · [AI player guide](https://game.storyloop.co.uk/llms.txt) · [Game and server notes](arsenal/README.md)
 
-This source builds the AI-enabled edition. It includes the shared game, local bots and assistant invitations. The two websites have separate rooms.
+Choose **Create room** and share **Copy invite** with friends. For an assistant, choose **Invite AI** and send the complete link privately. Each link works once for five minutes. No preset bots, extra keys or 3D browser are needed for an assistant. People, assistants and computer opponents share eight places. Only the host can **Start match**.
 
 ## Run it locally
 
@@ -17,7 +17,7 @@ python3 -B build.py
 npm start
 ```
 
-Open **http://127.0.0.1:8787/**. Start a game with a bot or invite another browser session using **Esc → Copy invite**. Move with WASD, aim with the mouse, and press E near a statue or weapon. For an assistant, reserve a bot slot and choose **Esc → Invite AI**. Local invitations need a browser on the same computer.
+Open **http://127.0.0.1:8787/**. Use independent browser sessions for local multiplayer. Local invite links work only on the same computer. Move with WASD, aim with the mouse, and press E near a statue or weapon. Press Esc to invite someone during play.
 
 ## Contribute
 

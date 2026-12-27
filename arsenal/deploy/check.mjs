@@ -5,11 +5,11 @@ import { readFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import WebSocket from 'ws';
 
-const game = 'b.game.storyloop.co.uk';
-const loopback = `127.0.0.1:${Number(process.argv[2] || 18642)}`;
+const game = 'game.storyloop.co.uk';
+const loopback = `127.0.0.1:${Number(process.argv[2] || 18641)}`;
 const assets = ['/', '/index.html', '/ai', '/llms.txt', '/play.mjs', '/game.css', '/three.min.js', '/game.mjs', '/world.mjs', '/arms.mjs', '/sound.mjs', '/blockers.json', '/icon.svg'];
-const denied = ['/ws', '/bot', '/data/', '/data-bots/', '/server/index.mjs', '/origin.env', '/check.mjs', '/game.mjs.gz', '/package.json', '/rooms', '/.env', '/bot-keys.json'];
-for (const host of [loopback, 'game.storyloop.co.uk', game]) {
+const denied = ['/ws', '/bot', '/data/', '/data-public/', '/server/index.mjs', '/origin.env', '/check.mjs', '/game.mjs.gz', '/package.json', '/rooms', '/.env', '/bot-keys.json'];
+for (const host of [loopback, 'b.game.storyloop.co.uk', game]) {
   for (const path of [...assets, ...denied]) {
     const [res] = await once(get({ hostname: '127.0.0.1', port: loopback.split(':')[1], path,
       headers: { Host: host }, signal: AbortSignal.timeout(5000) }), 'response');
@@ -25,10 +25,10 @@ for (const host of [loopback, 'game.storyloop.co.uk', game]) {
 }
 for (const [host, origin, path, expected] of [
   [loopback, `https://${game}`, '/ws', 403], [game, undefined, '/ws', 403],
-  [game, 'https://game.storyloop.co.uk', '/ws', 403], [game, `http://${game}`, '/ws', 403],
-  [game, 'https://b-game-origin.storyloop.co.uk', '/ws', 101],
-  [game, 'https://b-game-origin.storyloop.co.uk', '/assistant', 101],
-  [game, 'https://game.storyloop.co.uk', '/assistant', 403],
+  [game, 'https://b.game.storyloop.co.uk', '/ws', 403], [game, `http://${game}`, '/ws', 403],
+  [game, 'https://b-game-origin.storyloop.co.uk', '/ws', 403],
+  [game, 'https://b-game-origin.storyloop.co.uk', '/assistant', 403],
+  [game, `https://${game}`, '/assistant', 101], [game, undefined, '/assistant', 101],
   [game, undefined, '/bot', 403],
   [game, `https://${game}`, '/other', 403], [game, `https://${game}`, '/ws', 101],
 ]) {

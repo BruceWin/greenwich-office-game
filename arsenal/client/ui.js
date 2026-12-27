@@ -103,7 +103,7 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
             <label><input type="number" id="pvp-time" aria-label="Match minutes" min="1" max="30" value="5" required> min</label>
             <button type="button" id="pvp-more" aria-label="One minute more">+</button>
           </div>
-          <div class="pvp-field pvp-length" title="Choose one bot per AI assistant, then press Esc to invite them">
+          <div class="pvp-field pvp-length" title="Computer opponents. You can invite assistants even with zero bots.">
             <button type="button" id="pvp-remove" aria-label="Remove a bot">−</button>
             <label><input type="number" id="pvp-bots" aria-label="Computer opponents" min="0" max="7" value="0" required> <span id="pvp-unit">bots</span></label>
             <button type="button" id="pvp-add" aria-label="Add a bot">+</button>
@@ -114,7 +114,7 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
             <label><input type="radio" name="difficulty" value="normal">Normal</label>
             <label><input type="radio" name="difficulty" value="hard">Hard</label>
           </div>
-          <button class="pvp-stone" id="pvp-create">Start</button>
+          <button class="pvp-stone" id="pvp-create">Create room</button>
           <input class="pvp-field" id="pvp-code" aria-label="Room code" placeholder="Room code" autocapitalize="characters" spellcheck="false" maxlength="6">
           <button class="pvp-stone" id="pvp-join">Join</button>
           <button type="button" id="pvp-back" hidden>Back to lobby</button>
@@ -125,14 +125,17 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
         <canvas id="pvp-rift" aria-hidden="true" hidden></canvas>
         <div class="pvp-head">
           <div>
+            <div id="pvp-duration" class="pvp-rule"></div>
             <div class="pvp-sharing">
               <small>Room <svg class="pvp-people" viewBox="0 0 24 20" aria-label="Players online"><circle cx="9" cy="6" r="4"/><path d="M2 18v-1a7 5 0 0 1 14 0v1M16 3a3.5 3.5 0 0 1 0 7m2 2q4 1 4 5v1"/></svg> <span id="pvp-count"></span></small>
               <b id="pvp-room"></b><button id="pvp-invite" aria-keyshortcuts="I"><kbd aria-hidden="true">I</kbd><span>Copy invite</span></button>
-              <button id="pvp-assistant" title="Copy a private invitation for one bot slot">Invite AI</button><button id="pvp-seat" aria-label="Download private seat file" hidden>↓</button>
+              <button id="pvp-assistant" title="Copy a fresh, single-use link for an assistant">Invite AI</button><button id="pvp-seat" aria-label="Download private seat file" hidden>↓</button>
               <textarea id="pvp-invite-text" aria-label="Private AI invitation" readonly hidden></textarea>
             </div>
             <span id="pvp-arrival" role="status" hidden></span>
             <ol id="pvp-roster" aria-label="Live scores" hidden></ol>
+            <button id="pvp-start" class="pvp-stone" hidden>Start match</button>
+            <div id="pvp-wait" role="status" hidden>Waiting for host</div>
           </div>
           <time id="pvp-clock"></time>
           <div><span id="pvp-fps" hidden></span><small>Points</small><b id="pvp-points"></b></div>
@@ -211,6 +214,10 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     const field=get('invite-text');
     field.onkeydown=e=>e.stopPropagation();
     field.onblur=()=>{field.hidden=true;field.value=''};
+    get('start').onclick=()=>{
+      if(!match?.waiting||socket?.readyState!==WebSocket.OPEN)return;
+      _unlockSound();send({type:'start',code:match.code});
+    };
     document.addEventListener('selectionchange',()=>{
       if(!getSelection().containsNode(room,true))text(invite.lastElementChild,'Copy invite');
     });
@@ -241,7 +248,7 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
       if(joining&&!roomCode.test(code.value)){code.select();return uiError('Enter the six-character code')}
       if(!joining&&!minutes.validity.valid){minutes.focus();return uiError('Choose 1–30 minutes')}
       if(!joining&&!bots.validity.valid){bots.focus();return uiError('Choose 0–7 bots')}
-      status.textContent=joining?'Joining…':'Starting…';
+      status.textContent=joining?'Joining…':'Creating…';
       get('join').disabled=get('create').disabled=true;
       document.activeElement.blur();
       if(joining)join(name.value.trim(),code.value);
@@ -426,6 +433,12 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     }
     if(screen!==play)return;
     const now=performance.now(),locked=document.pointerLockElement===renderer.domElement;
+    const waiting=!!snapshot.waiting;
+    if(play.classList.contains('pvp-waiting')!==waiting){
+      play.classList.toggle('pvp-waiting',waiting);
+      roster.setAttribute('aria-label',waiting?'Players in lobby':'Live scores');
+      noticeUntil=confirmUntil=0;
+    }
     const wasGhost=ghost;
     ghost=!me.body;
     // The first snapshot on joining or reconnecting isn't a transition.
@@ -489,13 +502,22 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
             roster.append(row);
           }
           row.classList.toggle('pvp-me',p.id===me.id);
-          text(row.firstElementChild,p.name);text(row.lastElementChild,p.score);
+          text(row.firstElementChild,p.name);
+          text(row.lastElementChild,waiting?(p.id===snapshot.host?'Host':p.id===me.id?'You':p.controlled?'AI':''):p.score);
         });
       }
     }
     arrival.hidden=showScores||now>=arrivalUntil;
     if(locked)confirmUntil=0;
-    text(leaveButton,now<confirmUntil?'Leave match?':'Leave');
+    text(leaveButton,now<confirmUntil?(waiting?'Leave room?':'Leave match?'):'Leave');
+    get('start').hidden=!waiting||snapshot.host!==me.id;
+    get('wait').hidden=!waiting||snapshot.host===me.id;
+    if(waiting){
+      text(get('duration'),`Lobby · ${snapshot.minutes} min`);
+      text(get('wait'),snapshot.players.some(p=>p.id===snapshot.host&&p.online)?'Waiting for host':'Host reconnecting…');
+      notice.hidden=now>=noticeUntil;
+      return;
+    }
     play.classList.toggle('pvp-ghost',!me.body);
     play.classList.toggle('pvp-armed',!!me.weapon);
     health.classList.toggle('pvp-low',!!me.body&&me.hp<=25);

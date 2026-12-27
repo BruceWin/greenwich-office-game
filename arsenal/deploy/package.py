@@ -32,7 +32,7 @@ def package():
         archive = stage / 'release.zip'
         with ZipFile(archive, 'x', ZIP_DEFLATED) as bundle:
             bundle.writestr('check.mjs', read('deploy/check.mjs'))
-            bundle.writestr('origin.env', 'PORT=18642\nDATA_DIR=../data-bots\nSENTINEL_ACCESS=public\n')
+            bundle.writestr('origin.env', 'PORT=18641\nDATA_DIR=../data-public\nSENTINEL_ACCESS=public\n')
             for name in server:
                 bundle.writestr('server/' + name, read('server/' + name))
             for name in public:
@@ -60,7 +60,7 @@ def package():
                 bundle.write(path, path.relative_to(stage))
         with archive.open('rb') as source:
             digest = hashlib.file_digest(source, 'sha256').hexdigest()
-        release = output / f'greenwich-bots-{digest[:16]}.zip'
+        release = output / f'sentinel-pvp-{digest[:16]}.zip'
         print('Archive SHA-256:', digest)
         # Amp transfers one file at a time, up to 4 MiB. Verify the joined ZIP before extraction.
         with archive.open('rb') as source:

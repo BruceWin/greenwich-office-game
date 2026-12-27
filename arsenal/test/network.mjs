@@ -193,6 +193,29 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   });
   await start();
 
+  const creator = await peer('creator'), guest = await peer('guest');
+  await creator.enter({ type: 'create', name: 'Alex', waiting: true, minutes: 2, bots: 1 });
+  const startRound = { type: 'start', code: creator.state.code };
+  await guest.enter({ type: 'join', name: 'Sam', code: creator.state.code });
+  guest.input({ forward: 1 });
+  await guest.ignored(startRound, () => guest.state.waiting && guest.state.host === creator.me.id);
+  assert.deepEqual(guest.state.players, guest.states[0].players, 'Neither guests nor house bots can move before start');
+  creator.send({ type: 'leave' });
+  await until(() => guest.state.host === guest.me.id, 'Guest inherits lobby');
+  await creator.close();
+  guest.input(neutral);
+  guest.send(startRound);
+  const startedFrame = await until(() => guest.states.find(s => !s.waiting), 'New host starts the round');
+  assert.equal(startedFrame.endsAt - startedFrame.now, 120000);
+  assert.ok(!startedFrame.players.some(p => p.id === creator.identity.id));
+  const late = await peer('late');
+  await late.enter({ type: 'join', name: 'Lee', code: startRound.code });
+  assert.equal(new Set(late.state.players.map(p => p.id)).size, 3);
+  await late.close();
+  await guest.ignored(startRound, () => guest.state.endsAt === startedFrame.endsAt);
+  await guest.close();
+  passed('lobby holds play, hands over the host and starts the clock exactly once');
+
   const outsider = await peer('invalid-client');
   await outsider.errorFor({ type: 'join', name: 'Missing', code: 'ZZZZZZ' });
   await outsider.errorFor({ type: 'resume', code: 'ZZZZZZ', token: 'invalid' });

@@ -10,9 +10,10 @@ export function newLift() {
   return { at: 0, to: null, open: 0, hold: 0, queue: [] };
 }
 
-export function createMatch(code, minutes, now) {
+export function createMatch(code, minutes, now, waiting = false) {
   const match = {
-    code, minutes, endsAt: now + minutes * 60_000, ended: false, players: [],
+    code, minutes, endsAt: now + (waiting ? 30 : minutes) * 60_000, ended: false, players: [],
+    ...(waiting && { waiting: true }),
     lift: newLift(),
     bodies: STANDS.map(stand => ({ ...stand, hp: 100, owner: null, readyAt: 0 })),
     shots: [], events: [],
@@ -22,12 +23,13 @@ export function createMatch(code, minutes, now) {
 }
 
 export function addPlayer(match, name, bot = false) {
-  const index = match.players.length;
+  const index = Number(match.players.at(-1)?.id ?? 0);
   const p = {
     id: String(index + 1), name, ...(bot ? { bot: true } : { token: randomBytes(24).toString('base64url') }),
     ...spawn(index), body: null, hp: 0, ...unarmed, score: 0,
   };
   match.players.push(p);
+  if (match.waiting && !match.host && !bot) match.host = p.id;
   return p;
 }
 
@@ -74,6 +76,14 @@ export function disconnect(match, p, now, leave = false) {
 // can slip between a wall-clock deadline and the next physics tick.
 export function deadlines(match, now) {
   if (match.ended) return;
+  if (match.waiting) {
+    const host = match.players.find(p => p.id === match.host);
+    if (!host?.online && !(host?.releaseAt > now)) {
+      const humans = match.players.filter(p => !p.bot);
+      match.host = humans.find(p => p.online)?.id ?? humans.find(p => p.releaseAt > now)?.id;
+      if (!match.host) match.endsAt = now;
+    }
+  }
   if (now >= match.endsAt) {
     match.ended = true;
     match.shots.length = 0;
@@ -89,7 +99,7 @@ export function deadlines(match, now) {
   // already released their bodies and weapons; start at the ghost spawn.
   for (let i = 0; vacancies > 0 && i < match.players.length; i++) {
     const p = match.players[i];
-    if (!p.bot || p.online) continue;
+    if (!p.bot || p.assistant || p.online) continue;
     Object.assign(p, spawn(i));
     connect(p);
     vacancies--;
@@ -238,6 +248,7 @@ export function snapshotItems({ bodies, weapons, ammo, health }, castSize) {
 // The shared public fields exclude session tokens, inputs and private invites.
 export function publicPlayers(match, now) {
   return match.players.map(p => ({
+    controlled: match.waiting ? !!p.controlled : undefined,
     id: p.id, name: p.name, bot: p.bot, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch,
     vx: p.vx, vy: p.vy, vz: p.vz, level: p.level, jumps: p.jumps, jumpHeld: p.jumpHeld,
     body: p.body, hp: p.hp, weapon: p.weapon, mag: p.mag, reserve: p.reserve,
@@ -247,10 +258,11 @@ export function publicPlayers(match, now) {
 }
 
 export function snapshot(match, now, events, castSize, parts = {}) {
-  const { code, endsAt, ended, shots } = match;
+  const { code, endsAt, ended, shots, waiting, host } = match;
   // Share the changing parts of the frame between full and compact clients.
   // Join JSON objects at their outer braces so legacy field order is unchanged.
-  parts.head ??= JSON.stringify({ type: 'state', code, now, endsAt, ended, players: publicPlayers(match, now) }).slice(0, -1);
+  parts.head ??= JSON.stringify({ type: 'state', code, now, endsAt, ended, waiting, host,
+    minutes: waiting ? match.minutes : undefined, players: publicPlayers(match, now) }).slice(0, -1);
   parts.tail ??= JSON.stringify({ shots, events, lift: match.lift }).slice(1);
   const items = parts[castSize] ??= snapshotItems(match, castSize);
   return `${parts.head},${items.slice(1, -1)},${parts.tail}`;

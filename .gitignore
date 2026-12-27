@@ -1,6 +1,7 @@
 /arsenal/public/
 /arsenal/data/
 /arsenal/data-bots/
+/arsenal/data-public/
 node_modules/
 **/.amp/in/
 __pycache__/

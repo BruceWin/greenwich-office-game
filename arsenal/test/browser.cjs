@@ -81,6 +81,14 @@ async function look(shooter,yaw,pitch){
     await page.locator('#pvp-time').fill('1');await page.locator('#pvp-create').click();
     await wait(()=>a.me,'create');
     assert.match(a.state.code,/^[A-HJ-NP-Z2-9]{6}$/);
+    assert.equal(a.state.waiting,true);
+    await page.locator('#pvp-start').waitFor();
+    assert.equal(await page.locator('#pvp-clock').isVisible(),false);
+    assert.ok(await page.locator('#pvp-invite').isVisible());
+    await shot(page,'waiting');
+    await page.locator('#pvp-start').click();
+    await wait(()=>!a.state.waiting,'start');
+    await page.waitForFunction(()=>document.pointerLockElement);
     await page.locator('#pvp-clock').waitFor();
     const sharing=page.locator('#pvp-room:visible,#pvp-count:visible,#pvp-invite:visible');
     assert.equal(await sharing.count(),0);
@@ -373,6 +381,7 @@ async function look(shooter,yaw,pitch){
     await field.waitFor();
     assert.equal(await field.inputValue(),'','A pasted invite is not reused after Leave');
     await b.page.locator('#pvp-name').press('Enter');
+    await b.page.locator('#pvp-start').click();
     await b.page.locator('#pvp-clock').waitFor();
     assert.notEqual(b.state.code,a.state.code);
     await b.page.goto(`${origin}/#room=${a.state.code}`);
