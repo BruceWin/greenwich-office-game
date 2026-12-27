@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { think } from '../server/bots.mjs';
-import { act, addPlayer, connect, createMatch, step, deadlines, disconnect, input } from '../server/match.mjs';
+import { simulate } from './fixtures/simulation.mjs';
+import { initCombat } from '../server/combat.mjs';
+import { act, addPlayer, connect, createMatch, step, deadlines, disconnect, input, snapshot } from '../server/match.mjs';
 import { cover, impactMaterial, move, sightedPlayer } from '../shared/world.mjs';
 import { WEAPONS } from '../shared/arms.mjs';
 
@@ -96,6 +98,27 @@ function arena(weapon = 'colt-m1911') {
   return { match, p, t };
 }
 
+for (const first of ['tick', 'packet']) test(`held Space survives a 320 ms input gap (${first} first)`, () => {
+  const { match, p, t } = arena();
+  p.bot = false;
+  connect(t);
+  const space = (jump, now) => input(p, { seq: p.seq + 1, body: p.body, weapon: p.weapon, forward: 0, right: 0,
+    up: Number(jump), run: false, jump, fire: false, yaw: 0, pitch: 0 }, now);
+  space(true, 1000);
+  for (let i = 0; i <= 15; i++) step(match, 1000 + i * 1000 / 60);
+  if (first === 'tick') step(match, 1267);
+  assert.equal(p.jumps, 1);
+  space(true, 1320);
+  // A release before physics must not turn the heartbeat into a queued tap.
+  if (first === 'packet') space(false, 1321);
+  step(match, 1333);
+  assert.equal(p.jumps, 1);
+  space(false, 1334);
+  space(true, 1335);
+  step(match, 1350);
+  assert.equal(p.jumps, 2);
+});
+
 test('turning after a click only steers later rounds of a held burst', () => {
   for (const weapon of ['colt-m1911', 'ak-47']) {
     const { match, p, t } = arena(weapon);
@@ -110,6 +133,7 @@ test('turning after a click only steers later rounds of a held burst', () => {
     assert.equal(t.hp, weapon === 'ak-47' ? 79 : 65, 'first round hits the original target');
     const shots = match.events.filter(e => e.type === 'fire');
     assert.equal(shots.length, weapon === 'ak-47' ? 2 : 1);
+    assert.deepEqual(p.stats, { shots: weapon === 'ak-47' ? 2 : 1, hits: 1, deaths: 0 });
     if (shots.length === 2) {
       assert.ok(shots[1].vx < 0 && shots[1].vy > 50 * Math.sin(.05), 'new aim plus recoil');
     }
@@ -132,6 +156,89 @@ test('a click followed by reload between ticks fires once before counting missin
     assert.equal(p.mag, mag - 1);
     step(match, p.reloadAt);
     assert.deepEqual([p.mag, p.reserve], [6, mag + 1]);
+    assert.deepEqual(p.stats, { shots: 1, hits: 1, deaths: 0 });
+  }
+});
+
+test('legacy rounds count surviving shots once and keep same-name players separate', () => {
+  const { match, p, t } = arena();
+  connect(t);
+  t.name = p.name;
+  p.score = 2;
+  for (const player of match.players) delete player.stats;
+  match.shots.push({ id: '1', owner: p.id, weapon: p.weapon, expiresAt: 3000,
+    x: 0, y: 1.5, z: 19.8, vx: 0, vy: 0, vz: -38 });
+  const restored = JSON.parse(JSON.stringify(match));
+  initCombat(restored);
+  initCombat(restored);
+  step(restored, 1100);
+  deadlines(restored, restored.endsAt);
+  const { players } = JSON.parse(snapshot(restored, restored.endsAt, [], 6));
+  assert.equal(players[0].score, 2);
+  assert.deepEqual(players.map(row => row.stats), [
+    { shots: 1, hits: 1, deaths: 0 }, { shots: 0, hits: 0, deaths: 0 },
+  ]);
+});
+
+test('a fatal hit drops the remaining load once, even during reload, and only one player can claim the gun', () => {
+  const { match, p, t } = arena();
+  p.bot = false;
+  connect(t);
+  Object.assign(t, { hp: 20, weapon: 'sa-r1', mag: 3, reserve: 22, z: 21 });
+  assert.ok(act(match, t, { type: 'reload' }, 1000));
+  match.shots.push({ id: '1', owner: p.id, weapon: p.weapon, expiresAt: 3000,
+    x: 0, y: 1.5, z: 21.8, vx: 0, vy: 0, vz: -38 });
+  step(match, 1100);
+  assert.deepEqual([t.body, t.weapon, t.mag, t.reserve], [null, null, 0, 0]);
+  const saved = JSON.parse(JSON.stringify(match));
+  initCombat(saved);
+  const [shooter, ghost] = saved.players;
+  const loot = () => JSON.parse(snapshot(saved, 1200, [], 6)).drops;
+  const [{ id }] = loot();
+  assert.deepEqual(loot(), [{ id, weapon: 'sa-r1', rounds: 25, level: 0, x: 0, y: 0, z: 21 }]);
+  const take = who => act(saved, who, { type: 'pickup', id }, 1300);
+  assert.equal(take(ghost), false);
+  assert.equal(take(shooter), false);
+  Object.assign(shooter, { z: 22, reserve: 117, fireAt: 1800 });
+  step(saved, 1200);
+  assert.equal(shooter.reserve, 120);
+  assert.equal(loot()[0].rounds, 22);
+  const rival = addPlayer(saved, 'Rival');
+  connect(rival);
+  Object.assign(rival, { body: 'b2', hp: 100, x: 0, y: 0, z: 21, level: 0 });
+  assert.ok(take(shooter));
+  assert.equal(take(rival), false);
+  assert.deepEqual([shooter.weapon, shooter.mag, shooter.reserve, shooter.fireAt], ['sa-r1', 7, 120, 1800]);
+  step(saved, 1400);
+  assert.equal(rival.reserve, 22);
+  assert.equal(loot(), undefined);
+  disconnect(saved, shooter, 1500, true);
+  deadlines(saved, saved.endsAt);
+  assert.equal(loot(), undefined);
+});
+
+test('empty weapons and loose rounds survive separately without free reloads or pickup through glass', () => {
+  for (const [weapon, reserve] of [['colt-saa', 0], [null, 9], [null, 0]]) {
+    const { match, p, t } = arena();
+    Object.assign(p, { bot: false, weapon: null, mag: 0, reserve: 0, x: 4, z: 11.5 });
+    connect(t);
+    Object.assign(t, { weapon, reserve, hp: 10, x: 4, z: 12.5, y: .6, jumps: 1 });
+    match.shots.push({ id: '1', owner: p.id, weapon: 'colt-m1911', expiresAt: 3000,
+      x: 4, y: 1.5, z: 13.3, vx: 0, vy: 0, vz: -38 });
+    step(match, 1100);
+    step(match, 1150);
+    assert.equal(p.score, 1);
+    assert.equal(match.drops.length, weapon || reserve ? 1 : 0);
+    assert.equal(p.reserve, 0);
+    if (!match.drops.length) continue;
+    assert.equal(match.drops[0].y, 0);
+    const take = { type: 'pickup', id: match.drops[0].id };
+    assert.equal(act(match, p, take, 1200), false);
+    p.z = 13;
+    step(match, 1250);
+    if (weapon) assert.ok(act(match, p, take, 1300));
+    assert.deepEqual([p.weapon, p.mag, p.reserve], [weapon, 0, reserve]);
+    assert.equal(match.drops.length, 0);
   }
 });
 
@@ -140,6 +247,7 @@ test('a kill during reconnect grace releases the statue but not the human seat',
   const waiting = addPlayer(match, 'Waiting', true);
   connect(waiting);
   waiting.score = 3;
+  waiting.stats = { shots: 12, hits: 9, deaths: 2 };
   disconnect(match, waiting, 500, true);
   for (let i = 0; i < 6; i++) connect(addPlayer(match, `Guest ${i}`));
   t.hp = 20;
@@ -149,12 +257,19 @@ test('a kill during reconnect grace releases the statue but not the human seat',
   step(match, 1100);
   assert.equal(t.body, null);
   assert.equal(p.score, 1);
+  assert.equal(t.stats.deaths, 1);
   deadlines(match, 15999);
+  assert.equal(t.releaseAt, 16000);
   assert.equal(waiting.online, false);
   deadlines(match, 16000);
-  assert.equal(waiting.online, true);
+  assert.equal(t.releaseAt, 0);
+  assert.equal(waiting.online, false);
   assert.equal(waiting.body, null);
   assert.equal(waiting.score, 3);
+  assert.deepEqual(waiting.stats, { shots: 12, hits: 9, deaths: 2 });
+  deadlines(match, match.endsAt);
+  // The waiting bot's earlier three points predate the recorded kill.
+  assert.ok(!('timeline' in JSON.parse(snapshot(match, match.endsAt, [], 6))));
 });
 
 function freeze(value) {
@@ -187,7 +302,7 @@ test('opening shots vary across rooms but sustained fire still kills an exposed 
     connect(t);
     let firstShot;
     for (let tick = 0; tick < 8 * 60 && t.body; tick++) {
-      step(match, 1000 + tick * 1000 / 60);
+      simulate(match, 1000 + tick * 1000 / 60);
       for (const e of match.events.splice(0)) {
         if (e.type === 'fire') firstShot ??= e.id;
         if (e.type === 'hit' && e.target === t.id && e.id === firstShot) firstHits++;
@@ -210,7 +325,7 @@ test('easier bots open fire later, move less and deal less early damage; old roo
       let fired = false;
       for (let frame = 0; frame < 180 && t.body; frame++) {
         const x = p.x;
-        step(match, 1000 + frame * 1000 / 60);
+        simulate(match, 1000 + frame * 1000 / 60);
         travel += Math.abs(p.x - x);
         if (!fired && p.mag < 7) { first += frame; fired = true; }
       }
@@ -464,7 +579,7 @@ test('real input/action/physics loop acquires a single gun, collects ammunition 
   for (let tick = 1; tick <= 60 * 100; tick++) {
     const now = tick * 1000 / 60;
     deadlines(match, now);
-    step(match, now);
+    simulate(match, now);
     for (const event of match.events.splice(0)) events.add(event.type);
     if (p.weapon) {
       firstWeapon ??= p.weapon;
@@ -491,7 +606,7 @@ test('a bot moves on when a supply relocates out of view before arrival', () => 
   let approached = false;
   for (let tick = 0; tick < 300; tick++) {
     if (tick === 30) cache.x = -6;
-    step(match, 1000 + tick * 1000 / 60);
+    simulate(match, 1000 + tick * 1000 / 60);
     if (Math.hypot(p.x - 6, p.z) < 1.1) approached = true;
   }
   assert.ok(approached, 'follow the observed location, not the hidden replacement');
@@ -508,7 +623,7 @@ test('a dry bot searches its room and reloads even when the supply starts out of
     match.bodies[0].owner = p.id;
     Object.assign(match.ammo.find(a => a.level === 0 && a.route === route), { x, z });
     for (let tick = 0; tick < 12 * 60 && (!p.mag || p.reloadAt); tick++) {
-      step(match, 1000 + tick * 1000 / 60);
+      simulate(match, 1000 + tick * 1000 / 60);
       assert.equal(p.z < 12, route === 1, 'stay in the room while searching');
     }
     assert.ok(p.mag > 0 && !p.reloadAt);
@@ -526,7 +641,7 @@ test('upper-floor patrols can climb as well as descend on their first trip', () 
     Object.assign(p, { x: -3.3, y: 5.4, z: 16, level: 1 });
     assert.ok(act(match, p, { type: 'bind', id: 'b2' }, 0));
     Object.assign(p, { weapon: 'colt-m1911', mag: 7, reserve: 30 });
-    for (let tick = 0; tick < 55 * 60 && p.level === 1; tick++) step(match, 1000 + tick * 1000 / 60);
+    for (let tick = 0; tick < 55 * 60 && p.level === 1; tick++) simulate(match, 1000 + tick * 1000 / 60);
     destinations.add(p.level);
   }
   assert.deepEqual(destinations, new Set([0, 2]));
@@ -547,7 +662,7 @@ test('a lone bot explores ground floor, encounters a human and resupplies after 
   for (let tick = 1; tick <= 60 * 180; tick++) {
     const now = tick * 1000 / 60;
     deadlines(match, now);
-    step(match, now);
+    simulate(match, now);
     for (const e of match.events.splice(0)) {
       if (e.type === 'hit' && e.target === h.id) firstHit ??= now;
       if (e.type === 'fire') shots++;

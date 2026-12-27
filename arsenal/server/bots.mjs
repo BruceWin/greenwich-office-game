@@ -1,5 +1,5 @@
 import { EYE, GRAVITY, MAX_HEALTH, RESERVE, WEAPONS, sightPitch } from '../shared/arms.mjs';
-import { canTake, cover, move, STANDS } from '../shared/world.mjs';
+import { canTake, canTakeDrop, cover, move, STANDS } from '../shared/world.mjs';
 import { steer } from './navigation.mjs';
 
 // Never serialize intentions, target observations or random state onto a player.
@@ -96,6 +96,20 @@ function inspect(p, q, yaw, lift, height = 2.15) {
     { x: q.x, y: q.y + height, z: q.z }, lift) === null;
 }
 
+// Unlike fixed displays, loose gear has no known location before we see it.
+function nearerDrop(match, p, yaw, part, alternative) {
+  let nearest;
+  let best = alternative ? travel(p, alternative) : Infinity;
+  for (const q of match.drops ?? []) {
+    if (q.level !== p.level || !q[part]) continue;
+    const d = distance(p, q);
+    if (d >= best || !inspect(p, q, yaw, match.lift, .25)) continue;
+    nearest = q;
+    best = d;
+  }
+  return nearest;
+}
+
 function bearing(p, q) {
   const turn = angle(Math.atan2(p.x - q.x, p.z - q.z) - p.yaw);
   return { metres: Math.round(distance(p, q)), direction: Math.abs(turn) < .25 ? 'ahead' : turn > 0 ? 'left' : 'right' };
@@ -147,6 +161,11 @@ function menu(match, p, now) {
       if (q.level === p.level && !q.readyAt) plans.set(`collect:${q.id}`, { supply: q, goal: { x: q.x, z: q.z, level: q.level, radius: .45 } });
     }
   }
+  for (const drop of match.drops ?? []) {
+    if (drop.level !== p.level) continue;
+    if (drop.weapon && drop.weapon !== p.weapon && !p.reloadAt) plans.set(`take:${drop.id}`, { drop, take: true });
+    if (drop.rounds > 0 && p.reserve < RESERVE) plans.set(`collect:${drop.id}`, { drop, goal: drop });
+  }
   const target = closestVisible(match, p, p.yaw, m?.target?.id);
   if (target) view.contact = { ...bearing(p, target), id: target.id, name: target.name };
   const grounded = !p.jumps && !p.jumpHeld && Math.abs(p.y - p.level * 4.4) < .01 &&
@@ -154,7 +173,8 @@ function menu(match, p, now) {
   if (phase === 'armed') {
     Object.assign(view, { weapon: p.weapon, mag: p.mag, reserve: p.reserve, reloading: !!p.reloadAt });
     const cache = match.ammo.find(q => inspect(p, q, p.yaw, match.lift, .4) && q.readyAt <= now);
-    if (cache) view.supply = bearing(p, cache);
+    const supply = nearerDrop(match, p, p.yaw, 'rounds', cache) ?? cache;
+    if (supply) view.supply = bearing(p, supply);
     if (target && (p.mag || p.reserve)) plans.set('engage');
     if (p.reserve < RESERVE) plans.set('seek-supplies', { rounds: p.mag + p.reserve });
     for (let level = 0; level < 4; level++) plans.set(`patrol:${level}`, { level });
@@ -188,6 +208,8 @@ function currentIntent(match, p, now) {
   if (intent.match !== match || intent.body !== p.body || intent.weapon !== p.weapon ||
       (p.seq === -1 && intent.input !== p.input) || now < intent.start || now >= intent.until ||
       (intent.supply && (intent.supply.readyAt || intent.supply.level !== p.level)) ||
+      (intent.drop && (intent.drop.level !== p.level || !match.drops?.includes(intent.drop) ||
+        (intent.take ? !intent.drop.weapon : !intent.drop.rounds || p.reserve >= RESERVE))) ||
       (intent.id && memories.get(p)?.unavailable.get(intent.id) > now) ||
       (intent.choice === 'seek-supplies' && p.mag + p.reserve > intent.rounds)) {
     clearBot(p);
@@ -348,7 +370,8 @@ export function think(match, p, now) {
   const nearby = escort && distance(p, ally) <= 4 && clearSight(p, ally, match.lift);
   if (!seeking) m.search = null;
   let goal = intent?.goal, action;
-  if (!w && !goal) {
+  let take = intent?.take && intent.drop;
+  if (!w && !goal && !take) {
     let rack = WEAPONS.find(r => r.id === (intent?.id ?? m.rack) && !(m.unavailable.get(r.id) > now));
     if (!rack) {
       let best = Infinity;
@@ -359,12 +382,17 @@ export function think(match, p, now) {
       }
       m.rack = rack?.id;
     }
-    // The case itself is solid furniture; stop within interaction reach.
-    goal = rack && { ...rack, radius: 1.4 };
-    if (rack && canTake(p, { ...rack, readyAt: 0 }, now)) action = { type: 'pickup', id: rack.id };
+    if (!intent?.id) take = nearerDrop(match, p, m.yaw, 'weapon', rack);
+    if (rack && !take) {
+      goal = { ...rack, radius: 1.4 };
+      if (canTake(p, { ...rack, readyAt: 0 }, now)) action = { type: 'pickup', id: rack.id };
+    }
+  }
+  if (take) {
+    goal = take;
+    if (canTakeDrop(p, take, match.lift)) action = { type: 'pickup', id: take.id };
   } else if (w) {
-    // A life keeps its first gun. Universal caches, not weapon swapping,
-    // replenish it, leaving the racks available for other combatants.
+    // Only an explicit order swaps guns. Loose rounds work with any weapon.
     const needAmmo = p.reserve < (fresh && p.mag ? 1 : 15);
     const engage = choice === 'engage' && target && !dry;
     if (escort) {
@@ -388,6 +416,7 @@ export function think(match, p, now) {
         if (score <= .9) { m.caches.delete(id); continue; }
         if (score < best) { best = score; goal = { ...cache, radius: .45 }; }
       }
+      goal = nearerDrop(match, p, m.yaw, 'rounds', goal) ?? goal;
     }
     // Each room has a supply. Sweep across this one until we actually see
     // it, rather than following a distant patrol or guessing its next spawn.

@@ -28,18 +28,23 @@ const panoramaSampling=`
 
 // Each bay carries two rows of ceramic dots. The dark backing keeps the
 // pale frit visible against lights and sky as well as the river.
-const facadeGlass=glazing.clone();
-facadeGlass.forceSinglePass=true;
+const facadeGlass=new T.MeshBasicMaterial({color:0x99c0c4,transparent:true,opacity:.16,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
 facadeGlass.onBeforeCompile=shader=>{
   // Reflect the same river and skyline seen from inside, without another camera.
   shader.uniforms.skyline={value:sky.getObjectByName('Thames · Greenwich Peninsula').material.map};
-  shader.fragmentShader='uniform sampler2D skyline;\n'+panoramaSampling+shader.fragmentShader;
+  const rays='varying vec3 paneSight; flat varying vec3 paneAxis;\n';
+  // Each batch is a wall of coplanar panes with local +Z into the room.
+  shader.vertexShader=rays+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+    paneSight=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz-cameraPosition;
+    paneAxis=normalize(modelMatrix[2].xyz);`);
+  shader.fragmentShader=rays+'uniform sampler2D skyline;\n'+panoramaSampling+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-    float edge = pow(1.0-abs(dot(normal,geometryViewDir)),3.0);
+    vec3 sight=normalize(paneSight);
+    float edge = pow(1.0-abs(dot(paneAxis,sight)),3.0);
     diffuseColor.a += .24*edge;
     outgoingLight += vec3(.16,.19,.21)*edge;
     if(!gl_FrontFacing){
-      vec3 ray = inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
+      vec3 ray = reflect(sight,paneAxis);
       vec2 uv = vec2(atan(-ray.x,ray.z)/6.2831853,1.-532./1024.+.955*asin(clamp(ray.y,-1.,1.)));
       vec3 reflection = samplePanorama(skyline,uv,uv).rgb*vec3(.49,.72,.78);
       outgoingLight = mix(outgoingLight,reflection,.85);
@@ -70,21 +75,114 @@ faces.copyWithin(11832*3,12503*3);
 faces.copyWithin(2968*3,5480*3);
 workstation.setDrawRange(0,faces.length-3*((12503-11832)+(5480-2968)));
 
+// Ivory Fumo: sixteen independent cuts shared by all four floors. Keep the
+// generator separate from furniture placement and the pale lift inlay.
+let fumo;
+function honedMarble(width,depth){
+  const finish=hallMarble(width,depth);
+  if(!fumo)fumo=canvas(1536,1536,(ctx,w,h)=>{
+    const field=new Float32Array(65536);
+    let seed=1847;
+    for(let i=0;i<field.length;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      field[i]=seed/4294967296-.5;
+    }
+    function noise(x,y){
+      const ix=Math.floor(x),iy=Math.floor(y),p=(ix+256*iy)&65535;
+      let u=x-ix,v=y-iy;u*=u*(3-2*u);v*=v*(3-2*v);
+      return (1-v)*((1-u)*field[p]+u*field[(p+1)&65535])+v*((1-u)*field[(p+256)&65535]+u*field[(p+257)&65535]);
+    }
+    const image=ctx.createImageData(w,h),rgb=image.data,tile=w/4;
+    const base=[177,171,161],graphite=[177,168,153],grout=[134,128,118];
+    const cuts=Array.from({length:16},(_,k)=>{
+      const angle=k*Math.PI/2+field[k+40]*.9;
+      return {cos:Math.cos(angle),sin:Math.sin(angle),strength:k%5===0?.3:1};
+    });
+    for(let y=0,p=0;y<h;y++)for(let x=0;x<w;x++,p+=4){
+      const i=x%tile,j=y%tile,k=Math.floor(x/tile)+4*Math.floor(y/tile);
+      const cut=cuts[k],a=i/tile-.5,b=j/tile-.5;
+      const rx=a*cut.cos-b*cut.sin,ry=a*cut.sin+b*cut.cos,u=rx+13*k,v=ry+7*k;
+      const cloud=noise(u*2.3,v*2.3),silk=noise(u*6.7,v*6.7),grain=noise(u*53,v*53);
+      const bend=.82*(.38*cloud+.12*silk+.04*noise(u*17,v*17));
+      const t=.82*(ry-(.36+.55*field[k])*rx)+bend+field[k+20];
+      const branch=t+.09*silk+.06+.035*noise(v*11,u*11);
+      const d=Math.abs(t-Math.round(t)),e=Math.abs(branch-Math.round(branch));
+      const fade=.57+.65*noise(v*4,u*4);
+      // Keep the Fumo cuts, with a narrow dark core and softer mineral edges.
+      const vein=cut.strength*fade*(.21/(1+450*d*d)+.79/(1+22000*d*d)+.33/(1+110000*e*e));
+      const depth=vein/(1+.65*vein);
+      const value=field[k+60]*11+cloud*20+silk*9+grain*3;
+      for(let c=0;c<3;c++){
+        const tone=base[c]+value-graphite[c]*depth-7/(1+65*d*d);
+        rgb[p+c]=i===0||j===0?grout[c]:i===1||j===1?tone*.94:tone;
+      }
+      rgb[p+3]=255;
+    }
+    ctx.putImageData(image,0,0);
+  });
+  finish.map.source=fumo.source;
+  finish.color.copy(white);finish.roughness=.46;finish.envMapIntensity=.45;
+  // Keep the low sun from clipping across the doorway.
+  finish.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 glint=reflectedLight.directSpecular;
+      outgoingLight+=glint/(1.+glint*6.)-glint;
+      #include <opaque_fragment>`);
+  };
+  return finish;
+}
+
+// Compute constant lighting per face while only distant lights are active.
+// Keep the moving sun shadow per pixel.
+paint.onBeforeCompile=shader=>{
+  if(shader.numDirLights!==2||shader.numDirLightShadows!==1||shader.numHemiLights!==1||
+     shader.numSpotLights||shader.numPointLights||shader.numRectAreaLights)return;
+  shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+    #include <lights_pars_begin>
+    flat out vec4 vPaint;`).replace('#include <normal_vertex>',`#include <normal_vertex>
+    vec3 fill = directionalLights[1].color * saturate(dot(vNormal,directionalLights[1].direction));
+    vPaint = vec4(getHemisphereLightIrradiance(hemisphereLights[0],vNormal) + fill,
+                  saturate(dot(vNormal,directionalLights[0].direction)));`);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',`#include <shadowmap_pars_fragment>
+    #include <shadowmask_pars_fragment>
+    flat in vec4 vPaint;`).replace('#include <lights_fragment_begin>',`
+    vec3 irradiance = vPaint.rgb;
+    if(vPaint.a > 0.) irradiance += directionalLights[0].color * (vPaint.a * getShadowMask());`)
+    .replace('#include <lights_fragment_end>', 'reflectedLight.indirectDiffuse = irradiance * BRDF_Lambert(material.diffuseColor);');
+};
+
+// Install before furnish() compiles the first suite. Three r180 unpacks
+// sixteen RGBA depths per pixel. Its soft box weights are [1-f,1,1,f]
+// per axis. Pair adjacent comparisons at their weighted centre instead.
+T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(
+  'uniform sampler2D directionalShadowMap','uniform highp sampler2DShadow directionalShadowMap')+`
+  float getShadow(highp sampler2DShadow map, vec2 size, float strength, float bias, float radius, vec4 coord){
+    vec3 p=coord.xyz/coord.w;
+    p.z+=bias;
+    if(strength==0. || any(lessThan(p.xy,vec2(0.))) || any(greaterThan(p,vec3(1.))))return 1.;
+    vec2 f=fract(p.xy*size+.5), centre=p.xy-f/size;
+    vec2 a=2.-f, b=1.+f;
+    vec2 lo=centre+(1./a-1.)/size, hi=centre+(1.+f/b)/size;
+    float light=a.y*(a.x*texture(map,vec3(lo,p.z))+b.x*texture(map,vec3(hi.x,lo.y,p.z)))
+               +b.y*(a.x*texture(map,vec3(lo.x,hi.y,p.z))+b.x*texture(map,vec3(hi,p.z)));
+    return mix(1.,light/9.,strength);
+  }`;
+
 furnish();
+// Seven by six full slabs in the gallery. Offices and stairs keep their pitch.
+hallFloor.material.map.repeat.multiplyScalar(.5);
 resetBuilding();
 marker.visible=false;
 
 // The render origin changes at the half landing, in full view of both
 // halls. Share their architecture, but show each floor's own furnishings
-// and directory. Only the occupied floor needs a planar reflection.
+// and directory. Both sides of a stair share the same slab finishes.
 const stairView=new T.Frustum(),viewProjection=new T.Matrix4();
 const shell=new T.Group();
 const entrance=entry.children.filter(child=>!suites.some(s=>s.sign===child));
 const hallBatches=scene.children.filter(child=>child.isInstancedMesh);
 for(const part of [...walls,ceiling,liftFront,...entrance,...hallBatches])shell.add(part.clone());
-for(const floor of [hallFloor,floorMirror.mesh]){
-  const copy=floor.clone();copy.material=floor.material.clone();shell.add(copy);
-}
+shell.add(hallFloor.clone(),officeFloor.clone());
 const openings=[-.4,storey].map(y=>new T.Box3(new T.Vector3(8,y,12),new T.Vector3(13,y,stairStart)));
 // Like the other window frames, the envelope must not shadow the interior.
 for(const part of [cornices,upperBays,quayDoors])part.traverse(m=>m.castShadow=false);
@@ -92,7 +190,7 @@ const elevations=suites.map((suite,index)=>{
   const hall=index?shell.clone():shell;
   const bays=index===0?quayDoors:index===1?upperBays:upperBays.clone();
   hall.visible=false;scene.add(hall,bays);
-  // Reuse the mirror's desk silhouettes on distant floors. Leave the local
+  // Reuse the shadow silhouettes on distant floors. Leave the local
   // suite and its close-up details alone, including during stair transitions.
   const distant=[];
   suite.area.traverse(mesh=>{
@@ -107,7 +205,7 @@ renderer.shadowMap.autoUpdate=false;
 initActors();
 initCombatView();
 initUI({
-  create:(name,minutes,bots,difficulty)=>start({type:'create',name,minutes,bots,difficulty,waiting:true}),
+  create:(name,minutes)=>start({type:'create',name,minutes,waiting:true}),
   join:(name,code)=>start({type:'join',name,code}),
   rematch:ready=>{
     if(!match?.ended)return;
@@ -145,12 +243,18 @@ function leave(explicit=false){
   release();stopCue();resetActors();resetCombatView();resetBuilding();
   drawUI(null,null,'');
 }
+function updateRematch(vote){
+  // A whole disconnect and resume can happen between two animation frames.
+  // Let the scoreboard see each change so it remembers a cancelled vote.
+  match.rematch=vote;
+  drawUI(match,me,'');
+}
 function connectionFailed(message){
   if(!match?.ended){leave();uiError(message);return}
   // A failed resume must not throw away the final scores or retry a taken seat.
   socket?.close();socket=session=null;
   try{sessionStorage.removeItem(sessionKey)}catch{}
-  match.rematch={problem:message};
+  updateRematch({problem:message});
 }
 function connectRoom(request){
   if(!match?.ended)me=null;
@@ -171,7 +275,6 @@ function connectRoom(request){
         resetActors();resetCombatView();resetBuilding();
         if(document.hasFocus())capture();
       }
-      setBotInvites(msg.botInvites);
       session={code:msg.code,token:msg.token,id:msg.id};
       try{sessionStorage.setItem(sessionKey,JSON.stringify(session))}catch{}
       if(attempts)uiError('');
@@ -179,7 +282,7 @@ function connectRoom(request){
     }else if(msg.type==='aiInvite'){
       copyAI(msg);
     }else if(msg.type==='rematch'&&match?.ended){
-      match.rematch=msg;
+      updateRematch(msg);
     }else if(msg.type==='shot'){
       // A confirmation precedes its snapshot on this same ordered socket.
       if(!document.hidden&&!earlyShot&&me?.weapon===msg.shot.weapon){
@@ -192,6 +295,7 @@ function connectRoom(request){
       if(msg.sameItems){
         msg.bodies=match.bodies;msg.weapons=match.weapons;
         msg.ammo=match.ammo;msg.health=match.health;
+        msg.drops=match.drops;
         delete msg.sameItems;
       }else{
         // A server rollback can restore the old model numbers under an open tab.
@@ -226,7 +330,7 @@ function connectRoom(request){
     socket=null;
     if(session&&code!==4001&&attempts<8){
       clearControls();
-      if(match?.ended)match.rematch={problem:'Reconnecting…'};
+      if(match?.ended)updateRematch({problem:'Reconnecting…'});
       else uiError(`${document.title} · Reconnecting…`);
       retry=setTimeout(()=>connectRoom({type:'resume',...session}),Math.min(3000,400*2**attempts++));
     }else{
@@ -305,7 +409,12 @@ addEventListener('keyup',e=>{if(keys.delete(e.code)&&e.code!=='Tab')updateContro
 surface.addEventListener('mousedown',e=>{
   if(state!=='playing')return;
   if(document.pointerLockElement!==surface){capture();return}
-  if(e.button===0&&me?.weapon&&me.mag&&!me.reloadAt){input.fire=true;submitInput()}
+  if(e.button===0&&!input.fire&&me?.weapon&&me.mag&&!me.reloadAt){
+    // After a stall the server requires a release. Send both sides of a new
+    // press together, never a release from the held-button heartbeat.
+    submitInput();
+    input.fire=true;submitInput();
+  }
 });
 addEventListener('mouseup',e=>{
   if(e.button===0&&input.fire){input.fire=false;submitInput()}
@@ -317,9 +426,10 @@ addEventListener('mousemove',e=>{
 });
 // Network input is independent of GPU frame rate. Edges go out immediately.
 setInterval(()=>{
-  if(state!=='playing'||!me)return;
+  // Waiting rooms stream snapshots too. A stalled guest can miss the start.
+  if(!me||match.ended)return;
   if(performance.now()-receivedAt>6000)socket?.close();
-  else if(!document.hidden)submitInput();
+  else if(!match.waiting&&!document.hidden)submitInput();
 },1000/30);
 
 const panelRay=new T.Raycaster(),centre=new T.Vector2();
@@ -373,28 +483,31 @@ function actionPrompt(snapshot,p){
   return '';
 }
 
-// Three keeps one current program per material. Give the linear mirror its
-// own cache for the office finishes instead of switching to sRGB and back.
-// Create these once before play: cloning during a match consumes audio RNG.
-const reflectedMaterials=new WeakMap();
-scene.traverse(({material})=>{
-  if(!material?.isMaterial||material.transparent||material.isShaderMaterial||reflectedMaterials.has(material))return;
-  const reflected=material.clone();
-  reflected.onBeforeCompile=material.onBeforeCompile;
-  reflected.color=material.color;
-  reflectedMaterials.set(material,reflected);
-});
-// Substitute after sorting and only for mirror draws, never the shadow pass.
-const drawBuffer=renderer.renderBufferDirect;
-renderer.renderBufferDirect=function(view,world,geometry,material,object,group){
-  const reflected=view===floorMirror.camera&&reflectedMaterials.get(material);
-  if(reflected){
-    // Plinths swap foot shadows on binding; door readers pulse on approach.
-    reflected.map=material.map;
-    reflected.emissiveIntensity=material.emissiveIntensity;
-    material=reflected;
+// The sun used to render from the floor pass, before adjoining rooms
+// became visible. Keep its desk silhouettes and single-storey caster set
+// even when the main camera sees into several floors from the quay.
+const shadowView=new T.Camera(),drawShadows=renderer.shadowMap.render;
+shadowView.layers.enable(2);
+const sunDepth=new T.DepthTexture(sun.shadow.mapSize.x,sun.shadow.mapSize.y);
+sunDepth.compareFunction=T.LessEqualCompare;
+sunDepth.minFilter=sunDepth.magFilter=T.LinearFilter;
+const sunTarget=new T.WebGLRenderTarget(sunDepth.image.width,sunDepth.image.height,{depthTexture:sunDepth,format:T.RedFormat});
+const sunSample={texture:sunDepth};
+sun.shadow.camera.updateProjectionMatrix();
+renderer.shadowMap.render=function(lights,world,view){
+  if(view!==camera||!this.needsUpdate)return drawShadows.call(this,lights,world,view);
+  for(const {hall,suite} of elevations)if(hall.visible)hall.visible=suite.area.visible=suite.sign.visible=false;
+  // WebGLLights reads shadow.map.texture after the shadow pass. Give it
+  // the compare texture rather than the unused colour attachment.
+  sun.shadow.map=sunTarget;
+  // Only depth is read. Don't write packed colour for each caster.
+  const colour=renderer.state.buffers.color;
+  colour.setMask(false);colour.setLocked(true);
+  try{drawShadows.call(this,lights,world,shadowView)}finally{
+    colour.setLocked(false);colour.setMask(true);
+    sun.shadow.map=sunSample;
+    for(const {index,bays,hall,suite} of elevations)if(index!==level&&bays.visible)hall.visible=suite.area.visible=suite.sign.visible=true;
   }
-  drawBuffer.call(this,view,world,geometry,material,object,group);
 };
 
 function renderOffice(){
@@ -409,24 +522,11 @@ function renderOffice(){
   // Skip the printer and espresso machine, which need a solo interaction.
   const cycle=elapsed%8;
   for(const bench of suites[level].benches)if(!bench.sound)bench.animate?.(level===3?4-Math.abs(4-cycle):cycle);
-  const reflection=floorMirror,mirror=reflection.camera;
   const crossing=stairNeighbour!==null;
-  // Both maps belong to a single floor. Ease them out before the eye
-  // passes below the mirror plane and skip both passes on the landing.
-  sun.shadow.intensity=reflection.strength.value=crossing?smooth((Arms.EYE-Math.abs(player.position.y))/.8):1;
-  if(reflection.strength.value){
-    mirror.copy(camera);mirror.position.y=-camera.position.y;mirror.up.set(0,-1,0);
-    mirror.layers.disable(1);mirror.layers.enable(2);
-    camera.getWorldDirection(reflection.direction);reflection.direction.y*=-1;
-    mirror.lookAt(reflection.targetPoint.copy(mirror.position).add(reflection.direction));mirror.updateMatrixWorld();
-    reflection.matrix.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
-    hallFloor.visible=reflection.mesh.visible=false;renderer.shadowMap.needsUpdate=true;
-    renderer.setRenderTarget(reflection.target);renderer.clear();renderer.render(scene,mirror);
-    // Submit the mirror pass before switching to the multisampled canvas.
-    // Without this the ceiling intermittently vanishes on RTX Chrome (ANGLE GL).
-    renderer.getContext().flush();
-    renderer.setRenderTarget(null);hallFloor.visible=reflection.mesh.visible=true;
-  }else scene.updateMatrixWorld();
+  // Fade the local shadow map before the render origin changes on the landing.
+  sun.shadow.intensity=crossing?smooth((Arms.EYE-Math.abs(player.position.y))/.8):1;
+  renderer.shadowMap.needsUpdate=sun.shadow.intensity>0;
+  scene.updateMatrixWorld();
   // An open stairwell reveals the furnished floor before the first step.
   // Cull the room and shell together, independent of the walking surface.
   stairView.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -451,10 +551,16 @@ function renderOffice(){
   }
 }
 
-let lastFrame=performance.now();
+let lastFrame=performance.now(),clearTitle=false;
+addEventListener('resize',()=>{clearTitle=false});
+surface.addEventListener('webglcontextrestored',()=>{clearTitle=false});
 function frame(){
-  const now=performance.now(),dt=Math.min(.1,(now-lastFrame)/1000);
-  lastFrame=now;elapsed+=dt;
+  const now=performance.now(),frameGap=(now-lastFrame)/1000,dt=Math.min(.1,frameGap);
+  lastFrame=now;
+  // Finish the fade before parking an unfocused title. Rooms keep drawing.
+  if(clearTitle&&!match&&!socket&&!session&&!document.hasFocus())return;
+  clearTitle=false;
+  elapsed+=dt;
   if(match&&me){
     const snapshot={...match,events,now:match.now+now-receivedAt};
     events=[];
@@ -468,7 +574,7 @@ function frame(){
       stairNeighbour=predicted.body&&onStairFlight(predicted)
         ?level+Math.sign(predicted.y-level*storey):null;
       drawLift(snapshot,predicted);
-      const gait=drawActors(snapshot,predicted,dt,(now-receivedAt)/1000);
+      const gait=drawActors(snapshot,predicted,dt,(now-receivedAt)/1000,frameGap);
       const prompt=actionPrompt(snapshot,predicted);
       drawCombat(snapshot,predicted,dt,gait,interaction?.type==='pickup'?interaction.id:null);
       drawUI(snapshot,predicted,prompt);
@@ -476,7 +582,7 @@ function frame(){
     }else drawUI(snapshot,me,'');
   }else if(!match){
     stairNeighbour=null;
-    drawLobby(elapsed);drawUI(null,null,'');
+    clearTitle=drawLobby(elapsed);drawUI(null,null,'');
   }
   renderOffice();
   if(!fps.hidden){
@@ -488,11 +594,18 @@ function frame(){
     }
   }
 }
-// Chrome can defer the first stair and mirror draws even after compile().
+// Chrome can defer the first draw even after compile().
 // Submit the entrance view and replace it with the lobby before first paint.
 camera.position.set(0,1.71,25);
 camera.lookAt(0,1.71,16);
-warmActors(renderOffice);
+warmActors(()=>warmCombat(renderOffice));
+// The quay reveals the engineering arms. Draw them with the studio's
+// animated model lift, then hide the lift until the studio is active.
+selectLevel(1);
+camera.position.z=30;
+renderOffice();
+for(const bench of suites[1].benches)if(!bench.sound)bench.animate?.(-1);
+selectLevel(0);
 frame();
 renderer.setAnimationLoop(frame);
 let previousSession;

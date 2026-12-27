@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { STANDS, spawn, bindPosition, canBind, move, atCallButton, inCabin } from '../shared/world.mjs';
-import { initCombat, pickup, reload, combatStep } from './combat.mjs';
-import { think } from './bots.mjs';
+import { STANDS, spawn, bindPosition, canBind, move, atCallButton, inCabin, rideLift } from '../shared/world.mjs';
+import { initCombat, pickup, collect, reload, combatStep } from './combat.mjs';
 
 const unarmed = { weapon: null, mag: 0, reserve: 0, reloadAt: 0, loading: undefined, fireAt: 0, recoil: 0, recoilAt: 0 };
 
@@ -27,6 +26,7 @@ export function addPlayer(match, name, bot = false) {
   const p = {
     id: String(index + 1), name, ...(bot ? { bot: true } : { token: randomBytes(24).toString('base64url') }),
     ...spawn(index), body: null, hp: 0, ...unarmed, score: 0,
+    stats: { shots: 0, hits: 0, deaths: 0 },
   };
   match.players.push(p);
   if (match.waiting && !match.host && !bot) match.host = p.id;
@@ -47,6 +47,14 @@ function stop(p) {
   p.inputAt = 0;
 }
 
+function expireInput(p, now) {
+  if (!p.inputAt || now - p.inputAt <= 250) return;
+  // Silence isn't a keyup. Keep the held edge for both packets and prediction.
+  const { jumpDown } = p;
+  stop(p);
+  p.jumpDown = p.jumpHeld = jumpDown;
+}
+
 export function connect(p) {
   p.online = true;
   p.releaseAt = 0;
@@ -55,6 +63,7 @@ export function connect(p) {
 }
 
 function release(match, p, now) {
+  if (p.direct) cancelDirect(p, match.ended ? 'game over' : 'body released');
   const body = match.bodies.find(b => b.owner === p.id);
   if (body) {
     body.owner = null;
@@ -90,19 +99,8 @@ export function deadlines(match, now) {
     for (const p of match.players) release(match, p, now);
     return;
   }
-  let vacancies = match.bodies.length;
   for (const p of match.players) {
     if (p.releaseAt && now >= p.releaseAt) release(match, p, p.releaseAt);
-    if (p.online || p.releaseAt) vacancies--;
-  }
-  // Only the host's original bots can return, in roster order. Displacement
-  // already released their bodies and weapons; start at the ghost spawn.
-  for (let i = 0; vacancies > 0 && i < match.players.length; i++) {
-    const p = match.players[i];
-    if (!p.bot || p.assistant || p.online) continue;
-    Object.assign(p, spawn(i));
-    connect(p);
-    vacancies--;
   }
   for (const b of match.bodies) {
     if (b.readyAt && now >= b.readyAt) {
@@ -121,7 +119,7 @@ export function input(p, msg, now) {
       ![forward, right, up].every(v => Number.isFinite(v) && Math.abs(v) <= 1) ||
       ![run, jump, fire].every(v => typeof v === 'boolean') ||
       !Number.isFinite(yaw) || !Number.isFinite(pitch) || Math.abs(pitch) > Math.PI / 2) return;
-  if (p.inputAt && now - p.inputAt > 250) stop(p);
+  expireInput(p, now);
   p.seq = seq;
   p.inputAt = now;
   if (!fire) p.fireBlocked = false;
@@ -204,34 +202,116 @@ export function act(match, p, msg, now) {
   return changed;
 }
 
+// Keep socket callbacks and timers out of room checkpoints. A connected but
+// idle controller still owns the seat, including after its character dies.
+export function startDirect(p) {
+  Object.defineProperty(p, 'direct', { value: {}, configurable: true });
+  cancelDirect(p, 'takeover');
+}
+
+function finishInput(p, reason) {
+  const command = p.direct.input;
+  delete p.direct.input;
+  stop(p);
+  if (command) command.report({ seq: command.seq, status: reason ? 'cancelled' : 'completed', reason,
+    shots: p.stats.shots - command.shots });
+}
+
+function cancelDirect(p, reason) {
+  finishInput(p, reason);
+  const reload = p.direct.reload;
+  delete p.direct.reload;
+  p.reloadAt = 0;
+  p.loading = undefined;
+  if (reload) reload.report({ seq: reload.seq, status: 'cancelled', reason });
+}
+
+export function stopDirect(p) {
+  if (!p.direct) return;
+  cancelDirect(p, 'disconnected');
+  delete p.direct;
+}
+
+const axes = ['forward', 'right', 'up', 'yaw', 'pitch', 'run', 'jump', 'fire'];
+const controls = new Set(['type', 'seq', 'durationMs', ...axes]);
+
+export function controlDirect(match, p, msg, now, report) {
+  const { seq, action } = msg;
+  const reject = reason => { report({ seq, status: 'rejected', reason }); return false; };
+  if (!p.direct || !p.online || match.waiting || match.ended || now >= match.endsAt) return reject('not playing');
+  if (action !== undefined) {
+    const target = ['bind', 'pickup', 'collect'].includes(action);
+    if ((!target && !['reload', 'call', 'floor', 'stop'].includes(action)) ||
+        Object.keys(msg).some(k => !['type', 'seq', 'action'].includes(k) &&
+          !(target && k === 'id') && !(action === 'floor' && k === 'floor')) ||
+        (target && typeof msg.id !== 'string')) return reject('invalid interaction');
+    if (action === 'stop') cancelDirect(p, 'stopped');
+    else {
+      const ok = action === 'collect' ? collect(match, p, msg.id, now)
+        : act(match, p, { type: action, body: p.body, id: msg.id, floor: msg.floor }, now);
+      if (!ok) return reject('out of reach or unavailable');
+      finishInput(p, 'replaced');
+    }
+    report({ seq, status: 'accepted' });
+    if (action === 'reload') p.direct.reload = { seq, report };
+    else report({ seq, status: 'completed' });
+    return true;
+  }
+  const { forward = 0, right = 0, up = 0, yaw = p.yaw, pitch = p.pitch,
+    run = false, jump = false, fire = false, durationMs = 100 } = msg;
+  if (Object.keys(msg).some(k => !controls.has(k)) || !axes.some(k => Object.hasOwn(msg, k)) ||
+      !Number.isInteger(durationMs) || durationMs < 1 || durationMs > 5000 ||
+      ![forward, right, up].every(v => Number.isFinite(v) && Math.abs(v) <= 1) ||
+      !Number.isFinite(yaw) || !Number.isFinite(pitch) || Math.abs(pitch) > Math.PI / 2 ||
+      ![run, jump, fire].every(v => typeof v === 'boolean')) return reject('invalid controls');
+  if (p.body ? up !== 0 : jump || run) return reject('wrong movement mode');
+  if (fire && (!p.weapon || !p.mag || p.reloadAt || p.fireAt > now)) return reject('weapon not ready');
+  finishInput(p, 'replaced');
+  // Each message is a new press, not a target or a route. Use the same trigger,
+  // cooldown, collision and jump rules as a keyboard and mouse.
+  p.fireBlocked = false;
+  input(p, { forward, right, up, yaw, pitch, run, jump, fire, body: p.body, weapon: p.weapon, seq: p.seq + 1 }, now);
+  const until = now + durationMs;
+  p.direct.input = { seq, report, until, shots: p.stats.shots };
+  report({ seq, status: 'accepted', until });
+  return true;
+}
+
 export function step(match, now) {
   let changed = false;
   advanceLift(match);
-  // Decide against the same pre-movement positions. Claims still resolve in
-  // order through act(), exactly as two incoming packets would.
-  for (const p of match.players) {
-    if (!p.bot || !p.online || now - p.inputAt < 95) continue;
-    const { controls, action } = think(match, p, now);
-    const fire = controls.fire && !p.fireBlocked && p.mag > 0 && !p.reloadAt && now - p.inputAt <= 250;
-    input(p, { ...controls, fire, body: p.body, weapon: p.weapon, seq: p.seq + 1 }, now);
-    if (action && act(match, p, action, now)) changed = true;
-  }
+  for (const drop of match.drops) rideLift(drop, match.lift);
   for (const p of match.players) {
     if (!p.online && !p.body) continue;
-    if (p.inputAt && now - p.inputAt > 250) stop(p);
+    if (p.direct?.input && now >= p.direct.input.until) finishInput(p, p.direct.input.applied ? undefined : 'expired before tick');
+    if (p.direct?.input) p.direct.input.applied = true;
+    if (!p.direct) expireInput(p, now);
     move(p, p.input, 1 / 60, match.lift);
   }
   const suppliesChanged = combatStep(match, 1 / 60, now, (killer, victim) => {
     if (!victim.body) return;
+    victim.stats.deaths++;
     // A disconnect reserves the seat even if the body dies during grace.
     const { releaseAt } = victim;
     release(match, victim, now);
     victim.releaseAt = releaseAt;
-    if (killer && killer !== victim) killer.score++;
+    if (killer && killer !== victim) {
+      killer.score++;
+      // Starting play replaces the lobby deadline. Restarts keep that deadline.
+      if (match.minutes) {
+        const startedAt = match.endsAt - match.minutes * 60_000;
+        (match.timeline ??= []).push({ ms: now - startedAt, killer: killer.id, victim: victim.id });
+      }
+    }
     match.events.push({ type: 'kill', killer: killer?.id ?? null, victim: victim.id });
     changed = true;
   });
   for (const p of match.players) {
+    if (p.direct?.reload && !p.reloadAt) {
+      const { seq, report } = p.direct.reload;
+      delete p.direct.reload;
+      report({ seq, status: 'completed', mag: p.mag });
+    }
     p.triggerAim = null;
     p.input.jump = p.jumpHeld = p.jumpDown;
     p.jumpPressed = false;
@@ -239,10 +319,10 @@ export function step(match, now) {
   return changed || suppliesChanged;
 }
 
-export function snapshotItems({ bodies, weapons, ammo, health }, castSize) {
+export function snapshotItems({ bodies, weapons, ammo, health, drops }, castSize) {
   // New casts replace duplicate Kestrels. Only their appearance differs.
   if (castSize === 3) bodies = bodies.map(b => b.model < 3 ? b : { ...b, model: 0 });
-  return JSON.stringify({ bodies, weapons, ammo, health });
+  return JSON.stringify({ bodies, weapons, ammo, health, drops: drops?.length ? drops : undefined });
 }
 
 // The shared public fields exclude session tokens, inputs and private invites.
@@ -254,7 +334,14 @@ export function publicPlayers(match, now) {
     body: p.body, hp: p.hp, weapon: p.weapon, mag: p.mag, reserve: p.reserve,
     fireAt: p.fireAt > now ? p.fireAt : undefined,
     reloadAt: p.reloadAt, loading: p.loading, recoil: p.recoil, recoilAt: p.recoilAt, score: p.score, online: p.online, seq: p.seq,
+    stats: match.ended ? p.stats : undefined,
   }));
+}
+
+export function finalTimeline({ ended, waiting, timeline, players }) {
+  if (!ended || waiting || !timeline?.length) return;
+  // A checkpoint from before scoring history may contain earlier points.
+  if (timeline.length === players.reduce((sum, p) => sum + p.score, 0)) return timeline;
 }
 
 export function snapshot(match, now, events, castSize, parts = {}) {
@@ -262,7 +349,7 @@ export function snapshot(match, now, events, castSize, parts = {}) {
   // Share the changing parts of the frame between full and compact clients.
   // Join JSON objects at their outer braces so legacy field order is unchanged.
   parts.head ??= JSON.stringify({ type: 'state', code, now, endsAt, ended, waiting, host,
-    minutes: waiting ? match.minutes : undefined, players: publicPlayers(match, now) }).slice(0, -1);
+    minutes: waiting ? match.minutes : undefined, players: publicPlayers(match, now), timeline: finalTimeline(match) }).slice(0, -1);
   parts.tail ??= JSON.stringify({ shots, events, lift: match.lift }).slice(1);
   const items = parts[castSize] ??= snapshotItems(match, castSize);
   return `${parts.head},${items.slice(1, -1)},${parts.tail}`;

@@ -172,6 +172,15 @@ test('slow inference keeps only the latest pending menu and skips withdrawn choi
   await output.finish();
 });
 
+test('crowded floors keep combat and the closest recoverable weapons in the model menu', () => {
+  const drops = Array.from({ length: 30 }, (_, i) => ({ id: `drop-${i + 1}`, metres: 30 - i }));
+  const choices = [...drops.map(q => `take:${q.id}`), 'engage', 'jump'];
+  const menu = observation({ phase: 'armed', choices, room: { drops } }).choices;
+  assert.equal(menu.length, 26);
+  assert.ok(menu.includes('engage') && menu.includes('jump') && menu.includes('take:drop-30'));
+  assert.ok(!menu.includes('take:drop-1'));
+});
+
 test('invalid, excessive and slow responses never become player commands', { timeout }, async t => {
   const { play, request } = await fixture(t);
   const { output, socket, state, receive } = await play({ BOT_TIMEOUT_MS: '300' });

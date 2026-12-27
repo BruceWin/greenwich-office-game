@@ -44,7 +44,17 @@ def scene_source():
         section('let hallStone;', 'function fitFinishes('),
         (base / 'finishes.js').read_text(),
         section('let cabinPanel,', '  // The four rows on the actual car panel'),
-        '}\n', section('function showCabinLevel(', 'function fitReaders('),
+        '}\n', section('function showCabinLevel(', '  const marble=canvas(1024,1024,'),
+        # The original four tiles sampled one ground colour and 13 three-value
+        # veins each. Keep the seeded chairs and their collision boxes aligned.
+        '''  for(let i=0;i<4*(1+13*3);i++)random();
+  officeFloor=put(scene,plane,honedMarble(28,24),0,0,0);
+  // Lift the office side of the threshold so dark chair legs stay visible.
+  officeFloor.material.color.multiplyScalar(1.65);
+  officeFloor.name='Honed marble';officeFloor.rotation.x=-PI/2;
+  officeFloor.scale.set(28,24,1);officeFloor.receiveShadow=true;
+''',
+        section('  scene.add(ceiling,sky,marker);', 'function fitReaders('),
         (base / 'reader.js').read_text(),
         section('// Roman capitals drawn', 'function fitGrandStair('),
         (base / 'grand-stair.js').read_text(),
@@ -74,6 +84,16 @@ def scene_source():
     # Fail on drift rather than silently losing an integration point on an art refresh.
     for old, new in [
         ("const NAME = 'kestrel'", "const NAME = 'sentinel-pvp'"),
+        # The sun cannot light a surface facing away from it. Skip its 16 shadow
+        # samples there, but leave direct lighting and clearcoat normals intact.
+        ('const T=THREE,{clamp,damp}=T.MathUtils;', '''const T=THREE,{clamp,damp}=T.MathUtils;
+T.ShaderChunk.lights_fragment_begin=T.ShaderChunk.lights_fragment_begin.replace(
+  '( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap',
+  `( directLight.visible && receiveShadow
+#if ( defined( STANDARD ) || defined( LAMBERT ) ) && ! defined( USE_CLEARCOAT )
+     && dot( geometryNormal, directLight.direction ) > 0.0
+#endif
+  ) ? getShadow( directionalShadowMap`);'''),
         # The bronze return and dark jamb shared an outer face at ±2.08 m.
         # Keep the marble joint fixed and wrap the trim 4 mm proud of the jamb.
         ('box(-9+s*2.069,2,15.087,.022,4,.054,champagne,liftFront,satin);',
@@ -94,12 +114,34 @@ def scene_source():
     exteriorPanes(wall,c,w,0,4);'''),
         ('    if(side<2){\n      box(0,.34,0,w,.68,.15,plaster,wall);',
          '    if(side<2){\n      exteriorPanes(wall,0,w,.72,3.92);\n      box(0,.34,0,w,.68,.15,plaster,wall);'),
-        # Batch both views of the furnished entrance while the upper floors are still being built.
+        ('area=scene,floorMirror;', 'area=scene,officeFloor;'),
+        ('slab,hallMarble(28,18)', 'slab,honedMarble(28,18)'),
+        ('  hallFloor.material.onBeforeCompile=floorMirror.mesh.material.onBeforeCompile;\n', ''),
+        ('encounter=relayLook=null;floorMirror.still=false;', ''),
+        ('      floorMirror.still=false;\n', ''),
+        # Flat paint and workstation laminates need diffuse light and shadows only.
+        # Choose their finishes at batch creation so every floor shares them.
+        ('const batches=new Map()', '''const paint=new T.MeshLambertMaterial(),laminate=new T.MeshLambertMaterial({vertexColors:true});
+const batches=new Map()'''),
+        ('    const mesh=new T.InstancedMesh(g,mat,items.length);', '''    const finish=mat===solid&&(parent===ceiling||walls.includes(parent))?paint:
+      g===geometry[13]||g===geometry[14]?laminate:mat;
+    const mesh=new T.InstancedMesh(g,finish,items.length);'''),
+        # Carry the office plaster into larger gallery boards. Keep the LED
+        # recess, brass spines, bronze joints and the existing stair-well cut.
+        ('box(0,4.1,z,3.94,.026,d-.045,stone,ceiling);',
+         'box(0,4.1,z,3.94,.026,d-.045,plaster,ceiling);'),
+        ('''      box(s*3.835,4.055,z,3.59,.11,d-.045,stone,ceiling);
+      box(s*6.835,4.055,z,2.33,.11,d-.045,stone,ceiling);''',
+         '''      box(s*5,4.055,z,5.92,.11,d-.045,plaster,ceiling);'''),
+        ('box(s*11,4.067,z,5.92,.086,d-.045,stone,ceiling);',
+         'box(s*11,4.067,z,5.92,.086,d-.045,plaster,ceiling);'),
+        # Each number has the same artwork on every floor. Reuse the entrance
+        # textures instead of uploading another batch on the first stair view.
+        ('const paper=canvas(420,594,',
+         'const paper=suites[0].desks[number-1]?.sheet.material.map??canvas(420,594,'),
+        # Compile the furnished entrance while the upper floors are still being built.
         ('    furnishSuite(area,index);', '''    furnishSuite(area,index);
     if(index===0){
-      renderer.setRenderTarget(floorMirror.target);
-      renderer.compile(scene,camera);
-      renderer.setRenderTarget(null);
       renderer.compile(scene,camera);
       renderer.getContext().flush();
     }'''),
@@ -109,7 +151,6 @@ def scene_source():
         ('return id===12?glass:model!==kestrel',
          'if(model===rill&&model[id]===kestrel[id])return steel;\n  return id===12?glass:model!==kestrel'),
         ("Number(launchParam('seed') ?? Date.now()) >>> 0", '731'),
-        ('encounter=relayLook=null;', ''),
         ('gate.direction=gate.hold=gate.open=0;', 'gate.hold=gate.open=1;'),
         # Use the moving actor's suite and recover the support height after
         # subtracting the storey offset. The solo lookup compares exact tops.

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearBot, directBot, observeBot, supportBot } from '../server/bots.mjs';
-import { act, addPlayer, connect, createMatch, deadlines, disconnect, input, step } from '../server/match.mjs';
+import { clearBot, directBot, observeBot, supportBot, think } from '../server/bots.mjs';
+import { act, addPlayer, connect, createMatch, deadlines, disconnect, input } from '../server/match.mjs';
+import { simulate } from './fixtures/simulation.mjs';
 
 function arena(armed = true) {
   const match = createMatch('INTENT', 1, 0);
@@ -16,7 +17,7 @@ function arena(armed = true) {
   function run(frames) {
     for (let i = 0; i < frames; i++, tick++) {
       deadlines(match, now());
-      step(match, now());
+      simulate(match, now());
     }
   }
   return { match, p, run, now, view: () => observeBot(match, p, now()),
@@ -312,6 +313,53 @@ test('named floor supplies use real movement and stop being offered after collec
   assert.equal(p.reserve, 30);
 });
 
+test('a drop offers its remaining parts independently, only to bound players on its floor', () => {
+  const { match, p, choose, now, view } = arena();
+  const drop = { id: 'drop-1', weapon: 'ak-47', rounds: 7, x: 0, y: 0, z: 26.9, level: 0 };
+  match.drops = [drop, { ...drop, id: 'drop-2', level: 1, y: 4.4 }];
+  const choices = () => view().choices.filter(c => c.includes('drop-'));
+  assert.deepEqual(choices(), ['take:drop-1', 'collect:drop-1']);
+  assert.equal(choose('take:drop-2'), false);
+  assert.ok(choose('take:drop-1'));
+  assert.equal(think(match, p, now()).action, undefined, 'too far');
+  drop.z = 26.8;
+  drop.rounds = 0;
+  assert.deepEqual(choices(), ['take:drop-1']);
+  assert.deepEqual(think(match, p, now()).action, { type: 'pickup', id: drop.id }, 'within reach behind us');
+  match.drops.shift();
+  assert.equal(think(match, p, now()).action, undefined, 'lost the race');
+  match.drops.push({ ...drop, id: 'drop-3', weapon: null, rounds: 5 });
+  assert.deepEqual(choices(), ['collect:drop-3']);
+  p.reserve = 120;
+  assert.deepEqual(choices(), []);
+  Object.assign(p, { body: null, weapon: null, reserve: 0 });
+  match.drops.push(drop);
+  assert.deepEqual(choices(), []);
+});
+
+test('ordinary bots notice nearby gear in sight; a named order can direct them behind', () => {
+  const { match, p, now, view, run } = arena();
+  const drop = { id: 'drop-1', weapon: 'ak-47', rounds: 7, x: 0, y: 0, z: 26.5, level: 0 };
+  match.drops = [drop];
+  Object.assign(p, { weapon: null, mag: 0, reserve: 0 });
+  assert.equal(think(match, p, now()).action, undefined);
+  drop.z = 23.5;
+  assert.deepEqual(think(match, p, now()).action, { type: 'pickup', id: drop.id });
+  p.weapon = 'colt-saa';
+  drop.z = 21;
+  assert.deepEqual(view().supply, { metres: 4, direction: 'ahead' });
+  for (let i = 0; i < 90 && p.z > 22.1; i++) run(1);
+  assert.ok(Math.hypot(p.x, p.z - drop.z) <= 1.1 && p.weapon === 'colt-saa');
+  assert.equal(p.mag + p.reserve, 7);
+  const other = arena();
+  other.match.drops = [{ ...drop, z: 28, weapon: null, rounds: 4 }];
+  assert.ok(other.choose('collect:drop-1'));
+  for (let i = 0; i < 90 && other.p.z < 26.9; i++) other.run(1);
+  assert.ok(Math.hypot(other.p.x, other.p.z - 28) <= 1.1);
+  assert.equal(other.p.reserve, 19);
+  assert.equal(other.match.drops.length, 0);
+});
+
 test('clearing, expiry and ghost seat replacement all restore the ordinary race', () => {
   for (const reset of ['clear', 'expire', 'reconnect']) {
     const { match, p, choose, run } = arena(false);
@@ -322,7 +370,7 @@ test('clearing, expiry and ghost seat replacement all restore the ordinary race'
       assert.equal(choose('fly:3'), false);
       connect(p);
     }
-    if (reset === 'expire') step(match, 6000);
+    if (reset === 'expire') simulate(match, 6000);
     else run(1);
     assert.ok(p.vx < 0 && p.vy < 2, reset);
   }

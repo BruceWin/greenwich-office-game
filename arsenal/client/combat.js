@@ -4,10 +4,10 @@ function pistolSupport(p,w,now){
   if(!p.loading)return 0;
   const ease=T.MathUtils.smoothstep,{elapsed,phase}=Arms.reloadPhase(p,now);
   if(w.mode==='revolver')return ease(elapsed,0,180)*ease(p.reloadAt-now,0,170);
-  return ease(phase,.04,.41)*(1-ease(phase,.72,1));
+  return ease(phase,.04,.41)*(1-ease(phase,p.loading.from?.72:.855,1));
 }
 
-const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPose}=(()=>{
+const {initCombatView,warmCombat,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPose}=(()=>{
   const racks=new Map(),ammo=[],health=[],trails=new Map(),guns=new Map();
   const view=new T.Group(),held=new T.Group();
   const up=new T.Vector3(0,1,0),direction=new T.Vector3(),point=new T.Vector3();
@@ -117,6 +117,25 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     const model=new T.Group();
     const pivots={hammer:[heel+.079,bore.y-.025,bore.z],cylinder:[heel+.119,bore.y-.015,bore.z],
       lever:[heel+.401,bore.y-.043,bore.z],bolt:[heel+.31,bore.y+.004,bore.z],...cast.userData.pivots};
+    // Exterior details on the carried casts only. The Winchester's breech
+    // slides out under the fixed cover, and the M16 has a left-side paddle.
+    const worn={color:new T.Color(0x898a86),metalness:.72,roughness:.34};
+    if(w.mode==='lever'){
+      const breech=new T.Group();parts.set('breech',breech);
+      const block=put(breech,cylinder,worn,heel+.39,bore.y+.006,bore.z);
+      block.scale.set(.016,.073,.016);block.rotation.z=PI/2;
+      put(breech,cube,worn,heel+.388,bore.y+.014,bore.z).scale.set(.066,.003,.009);
+    }else if(w.id==='m16a1'){
+      const paddle=new T.Group();parts.set('catch',paddle);
+      put(paddle,cube,worn,heel+.361,bore.y-.007,bore.z-.022).scale.set(.015,.013,.004);
+      for(let j=-1;j<=1;j++)put(paddle,cube,worn,heel+.361,bore.y-.007+.003*j,bore.z-.024).scale.set(.013,.001,.002);
+    }
+    if(w.mode==='auto'){
+      // A worn leading edge travels with the bolt, not with the port rim.
+      const [x,y,z]=pivots.bolt,ak=w.id==='ak-47';
+      put(parts.get('bolt'),cube,worn,x+(ak?0:w.id==='sa-r1'?.032:.009),y,z+(ak?.029:.023))
+        .scale.set(.004,.009,.002);
+    }
     for(const [tag,group] of parts){
       if(w.sidearm&&tag==='magazine'){
         // Both exhibition pistols supply just the floorplate. Fit a narrow
@@ -227,39 +246,60 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     return gun;
   }
 
-  const leverSwing=1.04,boltTurn=cycle=>-1.03*Math.min(1,cycle*3);
-  const boltPull=cycle=>.095*Math.max(0,(cycle-.3)/.7);
+  const ease=T.MathUtils.smoothstep,leverSwing=1.04;
+  const boltTurn=cycle=>-1.03*ease(cycle,0,.32);
+  const boltPull=cycle=>.095*ease(cycle,.32,1);
   // Reach before extraction, hold the moving part, then release after seating.
   // Sample the authoritative deadline so a late snapshot joins mid-action.
   function actionPose(p,w,now){
     const {lift,push,roll,cycle}=Arms.handling(p,w,now);
     const load=p.loading,step=load&&Arms.reloadPhase(p,now),t=step?.phase??0;
-    const ease=T.MathUtils.smoothstep;
     const remaining=p.reloadAt-now,elapsed=step?.elapsed??0;
     const turn=ease(elapsed,0,310)*ease(remaining,0,275);
     let reach=ease(t,.08,.41)-ease(t,.74,.95);
     const box=w.mode==='auto'||(w.sidearm&&w.mode==='semi');
     const out=box?ease(t,.14,.41)-ease(t,.51,Arms.SEAT):0;
     const seat=ease(t,.62,Arms.SEAT)-ease(t,Arms.SEAT,.84);
-    const exchange=out*(1-ease(t,.41,.55));
-    const drop=.122*out+.142*exchange;
-    const shift=.106*(ease(t,.17,.43)-ease(t,.47,.64));
+    // Reach down and back to the belt, then line the fresh pistol box up
+    // with the raked grip. Keep the hand outside the falling box's path.
+    const belt=ease(t,.14,.41)-ease(t,.41,.58);
+    const drop=.122*out+.34*belt;
+    const shift=.106*(ease(t,.17,.41)-ease(t,.47,.64));
     // Empty is a property of the snapshot, not a latch left on the previous
     // gun. Use recoil only to ease into the hold after the last shot.
     const age=p.recoil?now-p.recoilAt:Infinity;
     const dry=(load?.from??p.mag)===0,empty=dry?ease(age,70,280):0;
     const check=empty*(1-ease(elapsed,0,310));
-    let travel=dry&&(w.mode==='lever'||w.mode==='bolt')&&age>=w.interval*.54?1:cycle;
+    const phase=age/w.interval;
+    let travel=cycle,grasp=0,cock=0;
+    if(w.mode==='bolt'){
+      // Reach the knob before lifting, pause at the rear, lock before release.
+      grasp=ease(phase,.07,.215)-(dry?0:ease(phase,.818,.97));
+      travel=clamp((phase-.215)/.285,0,1)-(dry?0:clamp((phase-.565)/.253,0,1));
+    }else if(w.mode==='lever'&&dry&&phase>=.54)travel=1;
+    else if(w.mode==='revolver'&&!dry){
+      grasp=ease(phase,.04,.2)-ease(phase,.66,.89);
+      cock=ease(phase,.2,.66);
+    }
     if(load&&!box){
-      reach=ease(elapsed,90,load.open||300)*(1-ease(step.finish,0,220));
       if(w.mode==='lever'){
         reach=ease(elapsed,15,207)*(1-ease(step.finish,0,165));
         travel*=1-ease(elapsed,0,245);
         if(dry)travel+=ease(step.finish,165,365)-ease(step.finish,370,565);
       }else if(w.mode==='bolt'){
-        reach=ease(elapsed,dry?45:298,load.open+42)*(1-ease(step.finish,0,155));
-        travel=Math.max(travel,ease(elapsed,40,335))*(1-ease(step.finish,170,415));
-      }else if(w.id==='m1-garand')reach=ease(elapsed,0,load.open?175:260)-ease(t,.72,.95);
+        const alreadyOpen=dry&&age-elapsed>=w.interval*.5;
+        reach=ease(elapsed,alreadyOpen?45:315,load.open+42)*(1-ease(step.finish,0,155));
+        grasp=Math.max(grasp,ease(elapsed,0,92))*(1-ease(step.finish,385,485));
+        travel=Math.max(travel,clamp((elapsed-92)/223,0,1))*(1-clamp((step.finish-165)/220,0,1));
+      }else if(w.id==='m1-garand'){
+        reach=ease(elapsed,0,dry?260:175)-ease(t,.72,.95);
+        if(!dry)grasp=ease(elapsed,0,80)-ease(elapsed,165,312);
+      }else if(w.mode==='revolver'){
+        // Return from the gate before the final sweep to full cock.
+        reach=ease(elapsed,90,load.open)*(1-ease(step.finish,0,115));
+        grasp=ease(elapsed,0,85)-ease(elapsed,154,245)+ease(step.finish,65,130)-ease(step.finish,235,310);
+        cock=(dry?0:1)*(1-ease(elapsed,85,155))+.44*ease(elapsed,85,155)+.56*ease(step.finish,130,235);
+      }
     }
     const rifle=w.mode==='auto';
     if(rifle){
@@ -267,10 +307,11 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
       reach=ease(t,.05,.216)-ease(t,.764,dry&&w.id!=='ak-47'?.99:.955);
       if(w.id==='ak-47')reach+=empty*(1-ease(t,.05,.216));
     }
-    const path=rifle?Reload.rifle(w,t,dry):{drop,back:.26*drop,shift};
-    return {t,turn,reach,path,seat,check,lift,push,roll,cycle:travel,step,dry,box};
+    const path=rifle?Reload.rifle(w,t,dry):{drop,back:.26*drop+.13*belt,shift};
+    return {t,turn,reach,path,seat,check,lift,push,roll,cycle:travel,step,dry,box,grasp,cock};
   }
   const across=new T.Vector3(1,0,0),forward=new T.Vector3(0,0,1),release=new T.Euler(),tilt=new T.Quaternion();
+  const thumbPress=new T.Quaternion().setFromEuler(new T.Euler(0,.78,.45,'ZYX'));
   // End, bow and bias of the support hand's path around the knuckles (mm, degrees).
   const loadArc={
     'colt-m1911':{
@@ -283,17 +324,17 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     },
   };
   function gripPose(gun,i,p,w,now,target,rotation,size,hand){
-    const {cycle,reach,path:{drop,back,rock,shift,rack},step,box,t,dry}=actionPose(p,w,now);
+    const {cycle,reach,path:{drop,back,rock,shift},step,box,t,dry,grasp,cock}=actionPose(p,w,now);
     const {hinge,magazine}=gun.userData,poses=weaponHands[w.id][size],fit=poses[i];
     target.copy(fit.at);rotation.copy(fit.rotation);
     if(box){
       if(i&&dry&&w.id==='ak-47'&&t>.724){
         // Keep the left hand planted while the right takes the AK handle.
-        const r=T.MathUtils.smoothstep(t,.724,.804)-T.MathUtils.smoothstep(t,.879,.99);
-        target.lerp(point.set(-.059,.071,.126-.06*rack),r);target.x-=.17*r*(1-r);
+        const r=ease(t,.724,.804)-ease(t,.879,.99);
+        target.lerp(point.set(size==='first'?-.067:-.086,.076,.136-.06*ease(t,.804,.875)),r);target.x-=.17*r*(1-r);
         rotation.slerp(tilt.setFromEuler(release.set(-1.3,.15,.22)),r);
       }
-      if(i||!reach)return;
+      if(i||(!reach&&!w.sidearm))return;
       if(w.sidearm){
         // The larger fingers release the floorplate before it enters the grip.
         const full=size==='full',r=full?Math.min(reach,T.MathUtils.smoothstep(drop,0,.041)):reach;
@@ -303,8 +344,17 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
         release.setFromQuaternion(rotation);
         release.x+=offset(3)*PI/180;release.y+=offset(4)*PI/180;release.z+=offset(5)*PI/180;
         rotation.setFromEuler(release);
-        const travel=Math.max(0,drop-(full?.041:0));
-        target.y-=travel;target.z-=.26*travel;
+        const clearance=full?Math.min(drop,.041):0;
+        target.y-=drop-clearance;target.z-=back-.26*clearance;
+        if(dry&&t>Arms.SEAT){
+          // Bring the support thumb up the outside of the grip to the stop.
+          const hp=w.id==='browning-hi-power',r=ease(t,Arms.SEAT,.805);
+          if(full)point.set(hp?.045:.041,hp?.009:.02,.014);
+          else point.set(.039,hp?.013:.024,.027);
+          point.y-=.008*ease(t,.798,.833);
+          target.lerp(point,r);target.x+=.14*r*(1-r);
+          rotation.slerp(tilt.multiplyQuaternions(thumbPress,fit.rotation),r);
+        }
       }else{
         // Rotate the palm and its offset around the same centre as the box.
         const hold=poses[2],arc=reach*(1-reach);
@@ -316,14 +366,20 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
         rotation.slerp(tilt.multiply(hold.rotation),reach);
         if(dry&&w.id!=='ak-47'&&t>Arms.SEAT){
           // Pull the R1 slide; tap the M16 bolt catch without cycling twice.
-          const r1=w.id==='sa-r1',ease=T.MathUtils.smoothstep;
+          const r1=w.id==='sa-r1';
           const r=ease(t,Arms.SEAT,.804)-ease(t,r1?.88:.821,.99);
           // Hook the leading edge and let go. The handle springs forward
           // on its own while the wrist arcs clear of the receiver.
           const first=size==='first';
           if(r1)point.set(first?.082:.108,first?.070:.061,(first?.114:.108)-.096*ease(t,.804,.875));
-          else point.set(first?.078:.102,first?.058:.041,first?.112:.098);
+          else point.set(first?.077:.096,first?.056:.06,first?.111:.097);
           target.lerp(point,r);target.x+=.203*r*(1-r);
+          // Return over the box instead of dropping the cuff below the lens.
+          if(first&&t>.84){
+            if(r1)point.set(-.055,.18,.46);
+            else point.set(0,.25,.30);
+            target.addScaledVector(point,r*(1-r)*ease(r,.11,r1?.65:.55)*ease(t,.84,.88));
+          }
           rotation.slerp(hold.rotation,r);
         }
       }
@@ -338,9 +394,12 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     if(!i)return;
     // Keep the firing hand on the Colt until the left has taken its weight.
     const feed=w.mode==='revolver'?T.MathUtils.smoothstep(reach,.31,1):reach;
-    const open=w.mode==='bolt'?Math.min(1,cycle*5):0;
-    if(hand.morphTargetInfluences)hand.morphTargetInfluences[0]=Math.max(open,feed);
-    if(w.mode==='lever'){
+    if(hand.morphTargetInfluences)hand.morphTargetInfluences[0]=feed;
+    if(w.mode==='revolver'){
+      const thumb=grasp*(1-feed);
+      hand.morphTargetInfluences[1]=thumb;
+      target.y+=(.024-.018*cock)*thumb;target.z+=(.028-.021*cock)*thumb;
+    }else if(w.mode==='lever'){
       let angle=-.67*cycle,yaw=0;
       if(size==='first'){
         const slip=Math.min(1,8*reach)*(1-T.MathUtils.smoothstep(reach,.32,1));
@@ -353,15 +412,26 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
       point.fromArray(hinge);
       target.sub(point).applyAxisAngle(across,-leverSwing*cycle).add(point);
       rotation.setFromEuler(release.set(angle,yaw,0)).multiply(fit.rotation);
-    }else if(open){
+    }else if(w.mode==='bolt'&&grasp){
       // The No. 4 knob is 5 mm ahead, 44 below and 40 right of its axle.
-      target.set(-.040,-.044,.005).applyAxisAngle(forward,boltTurn(cycle)).add(point.fromArray(hinge));
-      target.z-=boltPull(cycle);target.multiplyScalar(open);
-      point.copy(fit.at);point.z+=.006;
-      target.lerp(point,1-open);
-      rotation.setFromAxisAngle(across,-1.19-.37*cycle).slerp(fit.rotation,1-open);
+      hand.morphTargetInfluences[0]=Math.max(feed,grasp);
+      point.set(-.040,-.044,.005).applyAxisAngle(forward,boltTurn(cycle));
+      point.x+=hinge[0];point.y+=hinge[1];point.z+=hinge[2]-boltPull(cycle);
+      // Keep the pinch between the thumb and index fixed in the moving hand.
+      tilt.setFromAxisAngle(across,-1.19-.37*cycle);
+      if(size==='first')direction.set(.0076,-.0214,.0277);
+      else direction.set(.017,-.03,.043);
+      point.sub(direction.applyQuaternion(tilt));
+      target.lerp(point,grasp);target.x-=.11*grasp*(1-grasp);
+      rotation.slerp(tilt,grasp);
     }
     if(feed)Reload.hand(w,p.loading,step,feed,target,rotation,size);
+    if(w.id==='m1-garand'&&grasp){
+      hand.morphTargetInfluences[0]=Math.max(feed,grasp);
+      point.set(size==='first'?-.065:-.081,size==='first'?.036:.033,.17-.06*ease(step.elapsed,80,165));
+      target.lerp(point,grasp);target.x-=.13*grasp*(1-grasp);
+      rotation.slerp(tilt.setFromAxisAngle(across,-1.44),grasp);
+    }
   }
   function nearPickup(snapshot,p){
     // The R1 and AK share an aisle. Prefer the case under the player's
@@ -373,7 +443,16 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
       const alignment=(dx*sin(p.yaw)+dz*cos(p.yaw))/hypot(dx,dz);
       if(alignment>best){best=alignment;selected=racks.get(rack.id).w}
     }
-    return selected;
+    let nearest=Infinity,fallback=null;
+    for(const drop of snapshot.drops??[]){
+      if(!World.canTakeDrop(p,drop,snapshot.lift))continue;
+      const dx=p.x-drop.x,dz=p.z-drop.z,d=hypot(dx,dz);
+      const alignment=d?(dx*sin(p.yaw)+dz*cos(p.yaw))/d:1;
+      if(alignment>best){best=alignment;selected=drop}
+      if(d<nearest){nearest=d;fallback=drop}
+    }
+    selected??=fallback;
+    return selected?.weapon?{id:selected.id,name:racks.get(selected.weapon).w.name}:selected;
   }
 
   function fieldKit(medical){
@@ -436,6 +515,21 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     shell(enamel,0,y,w-16,h-18,d+14,31,8);
     shell(gunmetal,0,y,medical?342:306,h-34,d+30,24,7);
     shell(paint(0x101822),0,y,medical?308:276,h-64,d+36,18,4);
+    // A shallow cartridge inlay with a rim, tapered shoulder and curved tip.
+    // Mirror the same profile onto both long faces and both ends.
+    let mark;
+    if(!medical){
+      const outline=new T.Shape();
+      outline.moveTo(-11,-56);outline.lineTo(11,-56);outline.lineTo(10,-3);
+      outline.lineTo(6,6);outline.lineTo(6,16);outline.lineTo(-6,16);
+      outline.lineTo(-6,6);outline.lineTo(-10,-3);outline.closePath();
+      const tip=new T.Shape();
+      tip.moveTo(-5,19);tip.quadraticCurveTo(-5,42,0,56);
+      tip.quadraticCurveTo(5,42,5,19);tip.closePath();
+      mark=new T.ShapeGeometry([outline,tip],5);
+      bar(gunmetal,0,h-2,0,292,10,134);
+      bar(rubber,0,h+2,0,218,4,12);
+    }
     for(const sign of [-1,1]){
       const x=sign*(w/2-32);
       shell(medical?gunmetal:enamel,x,y,74,h+8,d+32,18,6);
@@ -467,31 +561,17 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
         bar(glow,sign*201,y,0,15,148,d+20);
         bar(gunmetal,sign*105,h+28,0,38,90,65);
       }else{
-        bar(glow,sign*reach,y-10,0,6,102,57);
-        bar(glow,sign*reach,y-76,0,6,16,66);
-        const tip=put(lights,new T.ConeGeometry(28,54,8),glow,sign*reach,y+66,0);
-        tip.scale.x=.11;
+        put(lights,mark,glow,sign*reach,y+5,0,sign*PI/2);
+        bar(glow,sign*reach,y-58,0,4,7,23);
+        for(const x of [-41,0,41]){
+          put(lights,mark,glow,x,y+5,sign*(d/2+20),yaw);
+          bar(glow,x,y-58,sign*(d/2+20),23,7,2);
+        }
       }
     }
     if(medical){
       shell(gunmetal,0,h+73,248,42,68,10,5);
       bar(rubber,0,h+72,0,148,48,74);
-    }else{
-      const brass=paint(0xe9ae54,.64,.32),copper=paint(0xc76031,.58,.32);
-      const nose=new T.LatheGeometry([[40,0],[39,29],[29,64],[9,104],[0,108]].map(p=>new T.Vector2(...p)),12);
-      for(const x of [-135,0,135]){
-        const top=x?412:465;
-        put(frame,cylinder,brass,x,(h+top)/2,0).scale.set(112,top-h+12,112);
-        put(frame,cylinder,gunmetal,x,h+16,0).scale.set(126,34,126);
-        put(frame,cylinder,trim,x,top-8,0).scale.set(116,13,116);
-        put(frame,nose,copper,x,top,0);
-        for(const sign of [-1,1]){
-          const z=sign*(d/2+20),i=x/2;
-          bar(glow,i,y-15,z,41,107,6);
-          bar(glow,i,y-83,z,45,14,6);
-          put(lights,new T.ConeGeometry(19,47,8),glow,i,y+60,z);
-        }
-      }
     }
     bundle.add(new T.Mesh(caseGeometry(frame),steel),new T.Mesh(caseGeometry(lights),glow));
     bundle.scale.setScalar(.001);
@@ -511,12 +591,57 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     for(;count<pool.length;count++)pool[count].visible=false;
   }
 
+  const drops=new T.Group(),picked=steel.clone();
+  picked.onBeforeCompile=steel.onBeforeCompile;
+  picked.emissive.setHex(0x573b17);
+  let pack;
+  function drawDrops(items,selection){
+    let count=0;
+    if(items)for(const item of items){
+      if(item.level!==level&&item.level!==stairNeighbour)continue;
+      const rack=racks.get(item.weapon);
+      if(!rack&&!(item.rounds>0))continue;
+      let pair=drops.children[count++];
+      if(!pair){
+        pair=new T.Group();drops.add(pair);
+        const gun=put(pair,pack,steel,0,0,0),box=put(pair,pack,steel,0,-pack.boundingBox.min.y,0,.32);
+        gun.rotation.x=-PI/2;
+        gun.receiveShadow=box.receiveShadow=true;
+      }
+      // Keep the fall angle stable when the server removes an earlier drop.
+      pair.position.set(item.x,item.y-level*storey,item.z);
+      pair.rotation.y=item.id.charCodeAt(item.id.length-1)*2.4;
+      const [gun,box]=pair.children;
+      gun.material=box.material=item.id===selection?picked:steel;
+      gun.visible=!!rack;box.visible=item.rounds>0;
+      if(rack){
+        gun.geometry=rack.display.geometry;
+        const {min}=gun.geometry.boundingBox;
+        gun.position.y=-min.z;
+        box.position.set(.08,box.position.y,.145-min.y);
+      }else box.position.set(0,box.position.y,0);
+    }
+    while(drops.children.length>count)drops.children.at(-1).removeFromParent();
+  }
+
+  function warmCombat(render){
+    // Include both first-use programs in the entrance draw, without firing.
+    const line=new T.Mesh(streak,trace),burst=new T.Mesh(finishes.stone.geometry,chips);
+    scene.add(line,burst);
+    render();
+    scene.remove(line,burst);
+  }
+
   function initCombatView(){
     for(const w of Arms.WEAPONS){
       const stand=suites[w.level].area.children.find(s=>s.userData.weapon?.name===w.name);
       fitRack(stand,w);
     }
     ammo.push(fieldKit(false));health.push(fieldKit(true));
+    // Lay a slim, battered field kit face up. Bake the cartridge marks in
+    // with the chipped enamel, without the floating cache's luminous ring.
+    pack=caseGeometry(ammo[0].children[0]).scale(.53,.53,.34).rotateX(-PI/2).center();
+    scene.add(drops);
     view.scale.setScalar(.3);view.add(held);scene.add(view);view.visible=false;
   }
 
@@ -570,12 +695,28 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     held.rotation.set((side?-.095:-.042)-lift+(side?.15:.175)*turn-.035*seat+.32*draw+bob,
       PI+((side?.225:.14)+(side?.63:.49)*turn+.12*cycle)*right+sway,
       .025+roll+(topFeed?-.55:.34)*turn+.22*draw-.035*seat-sway,'YXZ');
+    if(w.mode==='auto'){
+      // A steady shoulder cant exposes the right-side action without rocking
+      // the whole rifle on every shot. Unwind before the magazine exchange.
+      const carry=(1-turn)*(1-check),m16=w.id==='m16a1';
+      held.position.x-=(m16?.122:.08)*carry*right;
+      if(m16)held.position.y-=.048*carry;
+      held.rotation.y-=(m16?.25:.15)*carry*right;
+      held.rotation.z-=(m16?.45:.26)*carry;
+    }else if(w.mode==='lever'){
+      // Give the knuckles room below the loop through the bottom of its arc.
+      held.position.z-=.136*cycle*(1-turn);held.position.y+=.063*cycle;
+    }else if(w.mode==='bolt'){
+      const room=cycle*(1-turn)*(1-check);
+      held.position.z-=.106*room;held.position.x-=.05*room*right;
+    }
     if(w.mode==='auto'&&t){
-      const ease=T.MathUtils.smoothstep,ak=w.id==='ak-47';
+      const ak=w.id==='ak-47';
       const present=ease(t,.03,.22)-ease(t,.74,.9);
       const ready=ease(t,.715,.805)-ease(t,.88,1);
       held.position.y+=.049*present-.027*ready;
-      held.position.z+=.056*ready;
+      // Keep the butt away from the eye while the hand works the action.
+      held.position.z+=(dry?-.06:.056)*ready;
       if(w.id==='sa-r1'){
         // Keep the long butt at the edge and the well near centre frame.
         // Dip under the eye during the turn from the empty-port check.
@@ -583,8 +724,8 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
         held.position.y-=.24*check*turn;
         held.rotation.y+=.16*present*right;
       }
-      held.rotation.z+=(dry?(ak?-1.02:.58):.16)*ready;
-      held.rotation.y+=(dry&&ak?-1.05:.22)*ready*right;
+      held.rotation.z+=(dry?-.84:.16)*ready;
+      held.rotation.y+=(dry?(ak?-1.22:.68):.22)*ready*right;
     }
     if(turn&&(w.mode==='lever'||w.mode==='revolver')){
       // Bring the right gate towards the camera, clear of the loading wrist.
@@ -594,7 +735,7 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     }
     if(topFeed&&p.loading){
       // Follow the bolt home, then settle back on the shoulder.
-      const ease=T.MathUtils.smoothstep,left=p.reloadAt-now;
+      const left=p.reloadAt-now;
       const ready=w.mode==='bolt'?ease(left,50,225)-ease(left,225,345):ease(t,.74,.81)-ease(t,.81,.94);
       held.position.z+=.042*ready;held.rotation.x+=.093*ready;
     }
@@ -632,6 +773,16 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
         direction.set(-.32,-.67,-.09);
       }else direction.set(i?.38:-.32,-.54,-.09);
       direction.sub(held.position).applyQuaternion(inverse).sub(arm.position);
+      if(i&&topFeed){
+        // Follow the stock as it rolls so the loading elbow stays outside it.
+        direction.lerp(point.set(-.2,-.38,-.56).sub(arm.position),turn+check);
+      }
+      if(i&&p.loading&&(w.mode==='bolt'||(dry&&w.id==='ak-47'))){
+        // Let the sleeve follow the turning wrist as the bolt goes home.
+        const left=p.reloadAt-now;
+        const follow=w.mode==='bolt'?.8*(ease(left,0,185)-ease(left,360,490)):.5*(ease(t,.89,.94)-ease(t,.94,1));
+        if(follow)direction.normalize().lerp(point.copy(axis).divide(arm.scale).normalize().applyQuaternion(hand.quaternion),follow);
+      }
       if(side){
         direction.normalize().lerp(point.copy(axis).applyQuaternion(hand.quaternion),i?.45:.48+.08*turn);
         if(w.mode==='revolver'&&i)direction.x-=.19*turn;
@@ -652,7 +803,7 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
 
   function cycleGun(state,p,now,listener){
     const {gun,flash,shell,w}=state,age=Math.max(0,now-state.fired);
-    const {cycle,t,path,step,dry,box}=actionPose(p,w,now);
+    const {cycle,t,path,step,dry,box,cock}=actionPose(p,w,now);
     const {rack}=path;
     if(w.id==='sa-r1')gun.getObjectByName('charger').position.z=.098-.096*rack;
     if(state.feed)Reload.draw(state.feed,w,p.loading,step,state.lastRound?age:Infinity);
@@ -666,32 +817,33 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
       state.actionAt=undefined;
     }
     const bolt=w.mode==='bolt',lever=w.mode==='lever';
-    const progress=clamp(age/Math.min(115,w.interval*.9),0,1);
-    // Short rear stroke, longer spring return. Hold open on the last round.
-    const stroke=Math.min(1,progress/.28,(1-progress)/.72);
-    const hold=dry?1:w.id==='m1-garand'&&step?T.MathUtils.smoothstep(step.elapsed,30,160):0;
-    const lock=hold*(1-T.MathUtils.smoothstep(t,w.id==='sa-r1'?.875:.79,w.id==='sa-r1'?.92:.85));
-    const slide=Math.max(stroke,Math.min(lock,progress/.28));
+    // Leave a readable rear pose even at 30 Hz. The shorter automatic
+    // actions still return to battery before the next possible report.
+    const garand=w.id==='m1-garand',r1=w.id==='sa-r1';
+    const period=garand?164:w.id==='colt-m1911'?148:Math.min(126,w.interval*.94);
+    const pull=ease(age,0,Math.min(32,period*.26));
+    const stroke=pull-ease(age,period*.47,period);
+    const hold=dry?1:garand&&step?ease(step.elapsed,80,165):0;
+    const lock=hold*(1-ease(t,r1?.875:.812,r1?.92:.872));
+    const slide=Math.max(stroke,lock*pull);
     for(const part of gun.children[0].children){
       const [x]=part.userData.home;
       switch(part.name){
         case 'hammer':
           // The artists supplied the struck pose. Cock towards the butt (+Z
           // rotation in cast space), pulled by the slide or manual action.
-          if(w.mode==='semi')part.rotation.z=.55*Math.min(1,progress/.1)+.9*Math.min(1,slide*2);
-          else if(w.mode==='revolver'&&(dry||step)){
-            const start=dry?0:.55;
-            part.rotation.z=start+(.24-start)*T.MathUtils.smoothstep(step?.elapsed??0,60,270)
-              +.31*T.MathUtils.smoothstep(step?.finish??0,40,205);
-          }else part.rotation.z=.55*clamp((age/w.interval-.18)/(lever?.36:.48),0,1);
+          if(w.mode==='semi')part.rotation.z=.55*pull+.9*ease(slide,0,.64);
+          else if(lever)part.rotation.z=.55*ease(age/w.interval,.18,.43);
+          else part.rotation.z=.55*cock;
           break;
         case 'cylinder':{
-          const index=step?step.index+T.MathUtils.smoothstep(t,.74,1):0;
-          const cock=dry?0:clamp((age/w.interval-.18)/.48,0,1);
-          part.rotation.x=PI/3*(cock+index);
+          const index=step?step.index+ease(t,.74,1):cock;
+          part.rotation.x=PI/3*index;
           break;
         }
         case 'lever':part.rotation.z=leverSwing*cycle;break;
+        case 'breech':part.position.x=x-.044*ease(cycle,.08,.95);break;
+        case 'catch':part.position.z=part.userData.home[2]-.005*lock*pull;break;
         case 'slide':part.position.x=x-(w.id==='colt-m1911'?.041:.035)*slide;break;
         case 'bolt':
           if(bolt){
@@ -700,7 +852,7 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
           }else if(w.id==='m16a1'){
             // The 24 mm face travels through an 80 mm port. Let it rebound
             // onto the catch just inside the rear lip, not behind the stock.
-            part.position.x=x-Math.max(.06*stroke,.026*slide);
+            part.position.x=x-Math.max(.03*stroke,.026*slide);
           }else if(w.id==='ak-47'){
             part.position.x=x-.06*Math.max(stroke,rack);
           }else part.position.x=x-.06*slide;
@@ -721,7 +873,7 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
   }
 
   // Expand across the projected path, never along it. A near muzzle and a
-  // distant crossing shot both get a hairline, including in the floor mirror.
+  // distant crossing shot both get a hairline.
   const streak=new T.PlaneGeometry(2,1).translate(0,.5,0);
   const trace=new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
@@ -752,7 +904,7 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
   const spark=new T.OctahedronGeometry(1),tip=new T.IcosahedronGeometry(1,1),gold=new T.MeshBasicMaterial({color:0xffb137});
   const hot=new T.MeshBasicMaterial({color:0xfff6c8}),hit=new T.MeshBasicMaterial({color:0x62fff2});
   // Bake each six-facet burst once, like the fingers on a glove. Each
-  // pooled trail draws one mesh, even when reflected in the hall floor.
+  // pooled trail draws one mesh.
   const chips=new T.MeshBasicMaterial({vertexColors:true});
   const finishes={
     armour:{ink:gold,width:.046,length:.37,speed:6,fall:4.9},
@@ -859,6 +1011,7 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
     }
     drawKits(ammo,snapshot.ammo,snapshot.now);
     drawKits(health,snapshot.health,snapshot.now);
+    drawDrops(snapshot.drops,selection);
     pose(snapshot,p,gait);
     // A hidden visitor can swap away and back without rebuilding its rig.
     // Keep its last attached copy until the actor replaces it or loses the body.
@@ -920,10 +1073,11 @@ const {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPos
   function resetCombatView(){
     Reload.reset();
     equipped=null;view.visible=false;guns.clear();held.clear();wrists.length=0;
+    drops.clear();
     for(const item of ammo)item.visible=false;
     for(const item of health)item.visible=false;
     for(const {display,inlay} of racks.values()){display.visible=true;inlay.visible=false}
     for(const [id,t] of trails)recycle(id,t);
   }
-  return {initCombatView,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPose};
+  return {initCombatView,warmCombat,resetCombatView,remoteWeapon,nearPickup,drawCombat,gripPose};
 })();

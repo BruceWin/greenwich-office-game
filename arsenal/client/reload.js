@@ -33,44 +33,51 @@ const Reload=(()=>{
       put(knob,cylinder,nickel,0,-.47,0).scale.set(1.26,.24,1.26);
     }
   }
-  // Pull the old box with the hand through release. The hand then goes
-  // down and back to the hip, returning on the outside of the empty well.
+  // Start the reach for the belt before the box clears the well so the
+  // hand continues through release instead of pausing to throw the box.
   function rifle(w,t,dry){
     const ak=w.id==='ak-47',r1=w.id==='sa-r1';
-    const pull=ease(t,.224,.33),belt=ease(t,.33,.462)-ease(t,.475,.614);
+    const pull=ease(t,.224,.33),belt=ease(t,.298,.465)-ease(t,.465,.614);
     const out=pull-ease(t,.60,Arms.SEAT);
     const drop=(ak?.124:.10)*out+.375*belt;
-    const shift=.065*pull+.096*ease(t,.47,.572)-.161*ease(t,.572,.67);
-    const back=.32*belt-.048*out;
+    const shift=.161*(ease(t,.319,.465)-ease(t,.572,.67));
+    const back=.32*belt-(ak||r1?.048:0)*out;
     const rock=(ak?.55:r1?.35:0)*(ease(t,.222,.33)-ease(t,.627,Arms.SEAT))+.16*belt;
     const rack=dry?(ease(t,.804,.875)-ease(t,.875,.92)):0;
     return {drop,shift,back,rock,rack};
   }
+  const inverse=new T.Quaternion();
   function magazine(part,w,load,step,pose){
     const t=step?.phase??0,pistol=w.sidearm,release=pistol?.29:.33;
     const old=part.name==='outgoing';
-    // Keep flight time independent of the partial reload discount.
+    // Gravity uses real time even during a shorter tactical reload.
     const time=load?step.elapsed-release*load.beat:-1;
-    part.visible=old?time>=0&&time<640:t<release||t>=(pistol?.41:.465);
+    part.visible=old?time>=0&&time<500:t<release||t>=(pistol?.41:.465);
     if(!part.visible)return;
-    const {drop,back,shift,rock}=old&&!pistol?rifle(w,release,false):pose;
-    if(!old&&pistol){
+    if(pistol){
       part.position.fromArray(part.userData.home);
-      if(t>=.41){part.position.x-=back;part.position.y-=drop;part.position.z-=shift}
-      return;
+      if(old){
+        // Follow the grip rake until the feed lips clear the heel.
+        const u=Math.min(1,time/74),slip=.108*u*u*(2-u);
+        part.position.x-=.26*slip;part.position.y-=slip;
+      }else if(t>=.41){
+        part.position.x-=pose.back;part.position.y-=pose.drop;part.position.z-=pose.shift;
+      }
+    }else{
+      const {drop,back,shift,rock}=old?rifle(w,release,false):pose;
+      part.geometry.boundingBox.getCenter(point);
+      part.rotation.z=rock;
+      part.position.copy(point).sub(point.applyQuaternion(part.quaternion));
+      part.position.x-=back;part.position.y-=drop;part.position.z-=shift;
+      if(!old)part.children[0].visible=t>=.465&&t<Arms.SEAT;
     }
-    // A pistol box slides down the raked grip before the sideways flick.
-    // The rifle hand has already rocked its box clear at release.
-    const s=old?Math.max(0,time/1000-(pistol?.074:0)):0;
-    const slip=pistol?.108*ease(time,0,74):0;
-    if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
-    part.geometry.boundingBox.getCenter(point);
-    part.rotation.set(5*s,8*s,(rock??0)+(pistol?-14:11)*s);
-    part.position.copy(point).sub(point.applyQuaternion(part.quaternion));
-    part.position.x+=(pistol?-.26*slip:-back)+.86*s;
-    part.position.y+=(pistol?-slip:-drop)+s*(1.02-4.9*s);
-    part.position.z-=(pistol?0:shift)+(pistol?1.48:1.76)*s;
-    if(!old)part.children[0].visible=t>=.465&&t<Arms.SEAT;
+    if(old){
+      // The weapon is canted in both views. Convert world down to cast
+      // space rather than dropping along the tilted magazine well.
+      const s=Math.max(0,time/1000-(pistol?.074:0));
+      part.parent.getWorldQuaternion(inverse).invert();
+      part.position.addScaledVector(point.set(0,-1,0).applyQuaternion(inverse),s*((pistol?1.46:.65)+4.9*s));
+    }
   }
   function attach(gun,w){
     const garand=w.id==='m1-garand',enfield=w.mode==='bolt',colt=w.mode==='revolver';

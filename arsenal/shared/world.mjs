@@ -99,6 +99,17 @@ export function canTake(p, rack, now) {
   return !!box && distanceSq(box, p.x, p.z) <= 1.51 ** 2 + epsilon;
 }
 
+export function withinDropReach(p, drop, lift, radius) {
+  if (!p.body || p.hp <= 0 || p.level !== drop.level || Math.abs(p.y - drop.y) > 1.25 ||
+      (p.x - drop.x) ** 2 + (p.z - drop.z) ** 2 > radius ** 2 + epsilon) return false;
+  // Clear individual stair treads, but never reach through glass or a closed lift.
+  return cover({ x: p.x, y: p.y + 1, z: p.z }, { x: drop.x, y: drop.y + .3, z: drop.z }, lift) === null;
+}
+
+export function canTakeDrop(p, drop, lift) {
+  return !!drop.weapon && p.weapon !== drop.weapon && !p.reloadAt && withinDropReach(p, drop, lift, 1.85);
+}
+
 function clearance(x, z) {
   if (Math.abs(Math.abs(x) - 14) < .55 && z >= 16 && z <= 28) return 1.1;
   // Leave room for the crown below the frozen office's 5 × 3 m LED grid.
@@ -111,8 +122,19 @@ function onStairs(x, z) {
   return x >= 8.5 && x <= 12.5 && z >= 12.65 && z < sill;
 }
 
+function onLiftFloor(p) {
+  return Math.abs(p.x + 9) <= 1.3 && p.z >= 12.78 && p.z <= 14.5;
+}
+
 export function inCabin(p) {
-  return !!p.body && Math.abs(p.x + 9) <= 1.3 && p.z >= 12.78 && p.z <= 14.5;
+  return !!p.body && onLiftFloor(p);
+}
+
+export function rideLift(p, lift) {
+  if (!onLiftFloor(p)) return false;
+  p.level = Math.round(lift.at);
+  p.y = lift.at * storey + .032;
+  return true;
 }
 
 export function atCallButton(p) {
@@ -151,6 +173,20 @@ function blocked(p, x, z, height, lift) {
   return false;
 }
 
+function supportHeight(p, height) {
+  let support = 0;
+  for (const b of nearby[p.level](p.x, p.z)) {
+    if (b.top > support && b.top <= height + epsilon && distanceSq(b, p.x, p.z) < .135 ** 2) support = b.top;
+  }
+  return support;
+}
+
+export function dropHeight(p) {
+  if (!p.jumps || onStairs(p.x, p.z)) return p.y;
+  const floor = p.level * storey;
+  return floor + supportHeight(p, p.y - floor);
+}
+
 function walk(p, right, forward, run, dt, lift) {
   const stairs = onStairs(p.x, p.z), left = p.x < spine;
   const floor = p.level * storey;
@@ -178,10 +214,7 @@ function walk(p, right, forward, run, dt, lift) {
     p.y = p.level * storey + (p.x < spine ? half : -half) * slope;
     return;
   }
-  let support = 0;
-  for (const b of nearby[p.level](p.x, p.z)) {
-    if (b.top > support && b.top <= height + epsilon && distanceSq(b, p.x, p.z) < .135 ** 2) support = b.top;
-  }
+  const support = supportHeight(p, height);
   if (height > support + epsilon && !p.jumps) p.jumps = 1;
   const step = dt * (1 - .75 * carry);
   const next = height + (p.vy - 8 * step) * step;
@@ -218,9 +251,7 @@ export function move(p, input, dt, lift) {
   }
   // Only a body that walked through an open doorway can be in this shaft.
   // Carry everyone inside together, including a disconnected passenger.
-  if (inCabin(p) && lift?.to != null) {
-    p.level = Math.round(lift.at);
-    p.y = lift.at * storey + .032;
+  if (lift?.to != null && rideLift(p, lift)) {
     p.vx = p.vz = p.vy = 0;
     return;
   }
@@ -312,10 +343,12 @@ for (const [level, blockers] of suites.entries()) {
   }
 }
 
-// One metre covers a 58 m/s shot's 60 Hz step. A longer segment still
-// gets the complete scan. Keep all floors in each cell for vertical shots.
+// One metre covers a 58 m/s shot's 60 Hz step. Keep all floors in each
+// cell for vertical shots. Long sightlines usually stay on one floor.
 const nearbyCover = spatialIndex(coverBoxes, 1 + epsilon,
   ({ x0, x1, z0, z1 }) => [x0, x1, z0, z1]);
+const floorCover = suites.map((_, level) => coverBoxes.filter(b => b.motion === 'car' ||
+  (Math.floor(b.bottom / storey) <= level && Math.floor(b.top / storey) >= level)));
 
 // Resolve the server's contact point in the same tie order as cover().
 export function impactMaterial({ x, y, z }) {
@@ -392,7 +425,12 @@ export function cover(a, b, lift) {
   const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
   const loZ = Math.min(a.z, b.z), hiZ = Math.max(a.z, b.z);
   let first = Infinity;
-  const boxes = Math.abs(dx) <= 1 && Math.abs(dz) <= 1 ? nearbyCover(a.x, a.z) : coverBoxes;
+  let boxes = coverBoxes;
+  if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) boxes = nearbyCover(a.x, a.z);
+  else {
+    const level = Math.floor(loY / storey);
+    if (level === Math.floor(hiY / storey)) boxes = floorCover[level] ?? coverBoxes;
+  }
   for (let { x0, x1, z0, z1, bottom, top, motion } of boxes) {
     if (motion === 'car') {
       const offset = (lift?.at ?? 0) * storey;

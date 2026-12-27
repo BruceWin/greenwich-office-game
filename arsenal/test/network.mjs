@@ -41,9 +41,9 @@ class Peer {
       if (message.type === 'state') {
         const before = this.me;
         if (message.sameItems) {
-          const { bodies, weapons, ammo, health } = this.state;
+          const { bodies, weapons, ammo, health, drops } = this.state;
           const { sameItems, ...update } = message;
-          this.state = { ...update, bodies, weapons, ammo, health };
+          this.state = { ...update, bodies, weapons, ammo, health, ...(drops && { drops }) };
         } else this.state = message;
         this.states.push(this.state);
         this.events.push(...message.events);
@@ -194,12 +194,13 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   await start();
 
   const creator = await peer('creator'), guest = await peer('guest');
-  await creator.enter({ type: 'create', name: 'Alex', waiting: true, minutes: 2, bots: 1 });
+  await creator.enter({ type: 'create', name: 'Alex', waiting: true, minutes: 2 });
+  assert.equal(creator.state.players.length, 1);
   const startRound = { type: 'start', code: creator.state.code };
   await guest.enter({ type: 'join', name: 'Sam', code: creator.state.code });
   guest.input({ forward: 1 });
   await guest.ignored(startRound, () => guest.state.waiting && guest.state.host === creator.me.id);
-  assert.deepEqual(guest.state.players, guest.states[0].players, 'Neither guests nor house bots can move before start');
+  assert.deepEqual(guest.state.players, guest.states[0].players, 'Guests cannot move before start');
   creator.send({ type: 'leave' });
   await until(() => guest.state.host === guest.me.id, 'Guest inherits lobby');
   await creator.close();
@@ -210,7 +211,7 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   assert.ok(!startedFrame.players.some(p => p.id === creator.identity.id));
   const late = await peer('late');
   await late.enter({ type: 'join', name: 'Lee', code: startRound.code });
-  assert.equal(new Set(late.state.players.map(p => p.id)).size, 3);
+  assert.equal(new Set(late.state.players.map(p => p.id)).size, 2);
   await late.close();
   await guest.ignored(startRound, () => guest.state.endsAt === startedFrame.endsAt);
   await guest.close();
@@ -221,35 +222,20 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   await outsider.errorFor({ type: 'resume', code: 'ZZZZZZ', token: 'invalid' });
   await outsider.errorFor({ type: 'create', name: 'Invalid duration', minutes: 0 });
   await outsider.errorFor({ type: 'create', name: 'Invalid duration', minutes: 31 });
-  for (const bots of [-1, 8, 1.5, '2', null]) {
+  for (const bots of [-1, 1, 7, 8, 1.5, '2', null]) {
     await outsider.errorFor({ type: 'create', name: 'Invalid count', minutes: 1, bots });
   }
-  for (const difficulty of ['extreme', ['hard'], null]) {
-    await outsider.errorFor({ type: 'create', name: 'Invalid skill', minutes: 1, bots: 1, difficulty });
-  }
-  const roomSkill = async peer => JSON.parse(await readFile(resolve(dataDir, `${peer.identity.code}.json`))).difficulty;
   const host = await peer('practice');
-  await host.enter({ type: 'create', name: 'Host', minutes: 1, bots: 7 });
-  assert.equal(await roomSkill(host), 'easy');
-  const custom = await peer('custom');
-  await custom.enter({ type: 'create', name: 'Custom', minutes: 1, bots: 1, difficulty: 'normal' });
-  await custom.close();
-  const roster = host.state.players.filter(p => p.bot);
-  assert.equal(roster.length, 7);
-  assert.equal(host.state.players.length, 8);
-  assert.ok(roster.every(p => p.online && !p.body && !p.weapon));
+  await host.enter({ type: 'create', name: 'Host', minutes: 1, bots: 0, difficulty: 'hard' });
+  assert.equal(host.state.players.length, 1);
   const friend = await peer('friend');
   await friend.enter({ type: 'join', name: 'Friend', code: host.state.code });
-  const waiting = friend.state.players.filter(p => p.bot && !p.online);
-  assert.equal(waiting.length, 1);
-  assert.equal(friend.state.players.filter(p => p.online).length, 8);
+  assert.equal(friend.state.players.filter(p => p.online).length, 2);
   assert.equal(friend.me.body, null);
   assert.equal(friend.me.score, 0);
-  assert.ok(!roster.some(p => p.id === friend.me.id));
 
   const humans = await Promise.all(Array.from({ length: 8 }, (_, i) => peer(`human-${i}`)));
   await humans[0].enter({ type: 'create', name: 'First', minutes: 1 });
-  assert.equal(await roomSkill(humans[0]), undefined);
   const invite = { type: 'join', name: 'Friend', code: humans[0].identity.code };
   await Promise.all(humans.slice(1).map(p => p.enter(invite)));
   assert.equal((await outsider.errorFor(invite)).message, 'Game full');
@@ -257,9 +243,9 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   await until(() => humans[0].state.players.some(p => !p.online), 'Seat reserved');
   assert.equal((await outsider.errorFor(invite)).message, 'Game full');
   await Promise.all(humans.map(p => p.close()));
-  passed('a friend displaces one bot, never a human or a reserved seat');
+  passed('a friend cannot displace a human or a reserved seat');
   const duo = [await peer('duel-a'), await peer('duel-b')];
-  await duo[0].enter({ type: 'create', name: 'First', minutes: 1 });
+  await duo[0].enter({ type: 'create', name: 'First', minutes: 1, bots: 0, difficulty: 'normal' });
   const duelCode = duo[0].identity.code;
   await duo[1].enter({ type: 'join', name: 'Second', code: duelCode });
   await Promise.all(duo.map(p => p.close()));
@@ -402,8 +388,10 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   passed('disconnect/reconnect retains identity, body, position and damage');
 
   const victimPosition = { x: victim.me.x, y: victim.me.y + 1.25, z: victim.me.z };
+  const beforeKill = shooter.state.now;
   await fireAt(victimPosition);
   await until(() => victim.me.body === null && shooter.me.score === 1, 'Lethal shot ghosts victim and credits shooter');
+  const afterKill = shooter.state.now;
   assert.equal(shooter.me.score, 1);
   assert.equal(body().owner, null);
   assert.ok(body().readyAt > shooter.state.now, 'Dead body enters cooldown');
@@ -432,8 +420,7 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   passed('walk-over ammunition and timed reload', { magazine: shooter.me.mag, reserve: shooter.me.reserve });
 
   const saved = { shooter: { ...shooter.identity }, victim: { ...victim.identity }, shooterState: { ...shooter.me } };
-  assert.ok(host.events.some(e => e.type === 'pickup'));
-  assert.ok(host.events.some(e => e.type === 'fire'));
+  assert.ok(!host.events.some(e => e.type === 'pickup' || e.type === 'fire'));
   await Promise.all([shooter.close(), victim.close(), host.close(), friend.close()]);
   await stop();
   const persisted = JSON.parse(await readFile(resolve(dataDir, `${code}.json`), 'utf8'));
@@ -449,28 +436,26 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   persisted.health[1].readyAt = readyAt - 2000;
   persisted.ammo[1].readyAt = readyAt + 2000;
   await writeFile(resolve(dataDir, `${code}.json`), JSON.stringify(persisted));
+  const oldPath = resolve(dataDir, `${host.identity.code}.json`);
+  const old = JSON.parse(await readFile(oldPath));
+  for (const online of [true, false]) {
+    const { token, ...ghost } = old.players[0];
+    old.players.push({ ...ghost, id: String(old.players.length + 1), bot: true, online, score: 3, releaseAt: 0 });
+  }
+  await writeFile(oldPath, JSON.stringify(old));
   await start();
   const practice = await peer('practice-restarted');
   await practice.enter({ type: 'resume', code: host.identity.code, token: host.identity.token });
-  assert.equal(await roomSkill(practice), 'easy');
-  assert.equal(await roomSkill(custom), 'normal');
   assert.equal(practice.state.endsAt, host.state.endsAt);
-  assert.equal(practice.state.players.length, 9);
-  assert.deepEqual(practice.state.players.filter(p => p.bot && !p.online).map(p => p.id), [waiting[0].id]);
+  assert.deepEqual(practice.state.players.filter(p => p.bot).map(p => [p.online, p.score]), [[false, 3], [false, 3]]);
   const back = await peer('friend-restarted');
   await back.enter({ type: 'resume', code: host.identity.code, token: friend.identity.token });
   assert.equal(back.me.id, friend.identity.id);
-  assert.equal(back.state.players.filter(p => p.bot && p.online).length, 6);
+  assert.equal(back.state.players.filter(p => p.online).length, 2);
   clearInterval(back.heartbeat);
   back.send({ type: 'leave' });
-  const returned = await until(() => practice.state.players.find(p => p.id === waiting[0].id && p.online),
-    'Leaving frees a seat for the original bot');
-  assert.equal(returned.score, waiting[0].score);
-  assert.equal(returned.body, null);
-  assert.equal(returned.weapon, null);
-  assert.deepEqual(practice.state.players.filter(p => p.bot && p.online).map(p => p.id), roster.map(p => p.id));
-  await until(() => practice.state.players.every(p => !p.bot || p.seq > 1), 'All seven bots resume playing');
-  passed('a restart respects reconnect grace and a waiting bot returns on leave');
+  await until(() => practice.state.players.every(p => p.id === practice.me.id || !p.online), 'No bot returns on leave');
+  passed('a restart preserves old bot scores without returning the bots to play');
   const recovered = await peer('shooter-restarted');
   await recovered.enter({ type: 'resume', code, token: saved.shooter.token, castSize: 6, reuseItems: 2 });
   victim = await peer('victim-restarted');
@@ -513,6 +498,18 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   assert.equal(recovered.state.endsAt, deadline);
   assert.equal(recovered.me.score, 1);
   assert.equal(recovered.state.players.length, 2);
+  for (const client of peers) {
+    assert.ok(client.states.every(s => s.ended || s.players.every(p => !('stats' in p))), client.label);
+    assert.ok(client.states.every(s => s.ended || !('timeline' in s)), client.label);
+  }
+  const [{ ms }] = recovered.state.timeline;
+  const killedAt = deadline - 60_000 + ms;
+  assert.ok(beforeKill <= killedAt && killedAt <= afterKill);
+  assert.deepEqual(recovered.state.timeline, [{ ms, killer: shooterID, victim: victimID }]);
+  // Three shots at the empty statue, one at the bound player. Neither
+  // leaving after rebinding nor the round expiring costs another death.
+  assert.deepEqual(recovered.me.stats, { shots: 4, hits: 1, deaths: 0 });
+  assert.deepEqual(recovered.state.players.find(p => p.id === victimID).stats, { shots: 0, hits: 0, deaths: 1 });
   assert.ok(recovered.state.now >= deadline);
   const finalPosition = { x: recovered.me.x, y: recovered.me.y, z: recovered.me.z };
   recovered.input({ forward: 1, right: 1, up: 1, fire: true, jump: true, run: true });
@@ -523,6 +520,8 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   await totals.enter({ type: 'resume', code, token: saved.shooter.token });
   assert.equal(totals.state.ended, true);
   assert.equal(totals.state.players.find(p => p.id === shooterID).score, 1);
+  assert.deepEqual(totals.state.players.map(p => p.stats), recovered.state.players.map(p => p.stats));
+  assert.deepEqual(totals.state.timeline, recovered.state.timeline);
   assert.deepEqual({ x: totals.me.x, y: totals.me.y, z: totals.me.z }, finalPosition, 'Expired controls cannot move player');
   assert.equal(totals.me.body, null, 'Expired bind cannot reclaim a body');
   assert.equal(totals.me.weapon, null, 'Expired pickup cannot grant a weapon');
@@ -541,6 +540,7 @@ test('authoritative multiplayer over real WebSockets', { timeout: 180000 }, asyn
   b.send(vote);
   await until(() => a.messages.at(-1)?.invited, 'Still waiting for two votes');
   assert.ok(a.state.ended && b.state.ended);
+  assert.ok(!('timeline' in a.state), 'Scoreless duel has no timeline');
   a.send(vote);
   await until(() => !a.state.ended && !b.state.ended, 'Both enter rematch');
   assert.notEqual(a.state.code, duelCode);

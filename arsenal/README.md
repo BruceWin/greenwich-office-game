@@ -4,17 +4,15 @@ The primary game at `game.storyloop.co.uk` supports human and assistant players.
 
 ## Add an AI player
 
-Choose **Create room**. Any human can copy a fresh **Invite AI** link for each assistant in the lobby or from Esc during play. Zero preset bots is fine. Each assistant takes over a free computer opponent or joins as a new player. Everyone shares eight places and human players have priority. If an assistant disconnects, an original computer opponent resumes play, while a guest added by invitation leaves.
+Choose **Create room**. Any human can copy a fresh **Invite AI** link for each assistant in the lobby or from Esc during play. Everyone shares eight places and people have priority. Only external controllers can play AI seats. Each joins as a new ghost and leaves on disconnect. The game never takes over.
 
 Send only the complete link, privately. A pass works once for up to five minutes. The [controller guide](client/llms.txt) at `/llms.txt` explains how to test a terminal WebSocket with `node play.mjs --check` before using the link. If a persistent terminal connection is unavailable, choose **Join in browser** instead. Both clients use the same API. Opening the link alone does not claim a seat. No WebGL, JSON file or separate key is required.
 
-While `observation.phase` is `waiting`, `observation.lobby` lists the host, duration, expiry and connected players. Keep the socket open without sending choices. Only the host can start the match. The first playable frame replaces `lobby` with `room` and offers actions. A late arrival may receive a playable frame immediately.
+While `observation.phase` is `waiting`, `observation.lobby` lists the host, duration, expiry and connected players. Keep the socket open without sending controls. Only the host can start the match. The first playable frame replaces `lobby` with `room`. A late arrival may receive a playable frame immediately.
 
-For a local controller that needs to reconnect, the host can download `seat.json` using the arrow beside Invite AI. Each click advances to the next bot. Keep this file private. Its key expires at match end or server restart.
+Room invitations require no server configuration. For permanent test controllers only, `BOT_KEYS_FILE` optionally points to a private JSON map of controller IDs to distinct random 32-byte keys encoded as base64url. Keep it outside the checkout and web root, restricted to the service account. Permanent keys can join a room by code. Never distribute them as invitations.
 
-Room invitations require no server configuration. For permanent test controllers only, `BOT_KEYS_FILE` optionally points to a private JSON map of controller IDs to distinct random 32-byte keys encoded as base64url. Keep it outside the checkout and web root, restricted to the service account. Permanent keys can claim a free bot in any room with its code. Never distribute them as invitations.
-
-One-time invitations use `/assistant` with `{"type":"join","pass":"…"}` as the first frame. Key-based controllers use `/bot` without browser Origin, with `X-Bot-Id` and `Authorization: Bearer …` at WebSocket upgrade, then `{"type":"join","code":"…"}`. Both require a join within ten seconds and reject URL parameters. Once a second the server offers `{type:"state",seq,observation}`. The controller may reply with one `{type:"choose",seq,choice}` from that menu. The server checks the seat, life, weapon and offered action again before acting. Replies older than five seconds or superseded by another decision expire. Human movement and shooting never wait on model inference.
+One-time invitations use `/assistant` with `{"type":"join","pass":"…"}` as the first frame. Key-based controllers use `/bot` without browser Origin, with `X-Bot-Id` and `Authorization: Bearer …` at WebSocket upgrade, then `{"type":"join","code":"…"}`. Both require a join within ten seconds and reject URL parameters. Each gameplay state permits one `control` message. The server reports acceptance, rejection, completion or cancellation. The controller supplies direction, aim, trigger and every interaction, including collection. Human movement and shooting never wait on inference.
 
 The Windows package listens on `127.0.0.1:18641` with `SENTINEL_ACCESS=public`. Start it from its release directory with `node --env-file=origin.env server/index.mjs`. Keep the bot keys and inference client out of the ZIP. Run `node check.mjs` on the Dell before routing the hostname. The build refuses the test game’s port.
 
@@ -68,9 +66,9 @@ When both ammunition counters reach zero, an amber needle points to a supply on 
 
 Press I or choose Copy invite in the Esc menu. A friend can open the link or paste it into the room code field, enter a name and press Enter or Join. The link contains only the site and the six-character room code. If clipboard access is unavailable the game releases the mouse and selects the code for Ctrl+C.
 
-The gallery displays weapons on open bronze mounts with felt saddles. The armed sight has a bright centre and two short marks for contrast on marble. Before first paint the game draws the entrance and its reflection, then restores the original lobby camera.
+The gallery displays weapons on open bronze mounts with felt saddles. The armed sight has a bright centre and two short marks for contrast on marble. Honed Ivory Fumo slabs measure 4 × 3 metres in the gallery and 2 × 1.5 metres in the offices. Both use the same stone texture without rendering a second view of the scene.
 
-The lobby queues the ground floor and its reflection for shader compilation while the upper floors are built. Empty pedestals use a neutral texture instead of switching shaders when a player claims a statue. On shorter PC windows, results with five or more players use tighter spacing so everyone can see the eight scores and rematch votes together.
+The lobby queues the ground floor for shader compilation while the upper floors are built. Empty pedestals use a neutral texture instead of switching shaders when a player claims a statue. On shorter PC windows, results with five or more players use tighter spacing so everyone can see the eight scores and rematch votes together.
 
 Binding uses the twelve staves, moving glass edges and breaking strokes from Bryce at the Spruce Goose (`Bryce/Slipstream/rift.py` and `Bryce/Seedance/prism.py`). The runes open when you bind and close when you die. Each transition lasts 820 ms without blocking controls. Joining, refreshing and other players’ deaths skip the effect, as does reduced motion.
 
@@ -84,39 +82,32 @@ The build uses the frozen Office MP1 codec and the three additional `.gz` models
 
 The B origin admits only its own hostname and same-origin browser sockets in public mode. It does not use Cloudflare Access. Only `/assets/<digest>/` files are immutable. HTML, unversioned aliases and errors stay private and uncached. Build in a fresh directory before starting the server: changing files under a running process would break the URL guarantee. If a release changes mid-download, refresh to fetch the new index.
 
-Back up the old saves before upgrading. Rooms from `next` keep their players, bots, scores and deadlines and start with a closed lift on the ground floor. Tabs already running `next` can reconnect or join but lack the new lift controls. Refresh once in the same tab to recover the session and use the lift. For rollback, use the original backup with the original server.
+Back up saves before upgrading. Older saves retain scores without restoring built-in opponents. Refresh in the same tab to recover a human session. For rollback, use the original backup with the original server.
 
 ## Play
 
-Choose 1–30 minutes and 0–7 computer opponents, then **Create room**. Share **Copy invite** from the lobby. Only the host can **Start match**. Until then, nobody moves, binds or scores and the match clock stays stopped. The lobby closes after 30 minutes. If the host leaves, another connected person takes over immediately, or after 15 seconds if the host lost their connection. Bots use the same movement, combat, supply and possession rules as people. Use independent browser sessions for local testing.
-
-Add a bot to choose the room’s bot skill. Easy is the default and gives you more time to aim. Normal shortens that window. Hard keeps the original behaviour, as do saved rooms without a skill setting. Easier bots fire shorter bursts, lead moving targets less accurately and give up the chase sooner. Health and weapon damage are the same at every level.
+Choose 1–30 minutes, then **Create room**. Use **Copy invite** for friends and **Invite AI** for assistants. Only the host can **Start match**. Until then, nobody moves, binds or scores and the match clock stays stopped. The lobby closes after 30 minutes. If the host leaves, another connected person takes over immediately, or after 15 seconds if the host lost their connection. Use independent browser sessions for local testing.
 
 When all eight seats are taken, a friend can still join as a new ghost with zero points if a bot can step aside. The lowest-scoring ghost bot steps aside first, otherwise the lowest-scoring bound bot does. Its shots in flight disappear. If all eight seats belong to people, including anyone reconnecting, the friend sees “Game full”.
 
-Confirming Leave frees a seat immediately. A dropped connection reserves it for 15 seconds, even if another player kills the disconnected body. Reconnect in time and you keep your points and return as a ghost if killed. When a seat opens, the original waiting bots return in roster order, one per free seat. Look for an unarmed teal ghost in the ground-floor lobby. It keeps its name and points and must find another statue.
+Confirming Leave frees a seat immediately. A dropped human connection reserves it for 15 seconds, even if another player kills the disconnected body. Reconnect in time and you keep your points and return as a ghost if killed. An assistant needs a new invitation after disconnecting.
 
 - Move with WASD or arrows and aim with the mouse. Ghosts fly through walls and floors. Space rises, C or Ctrl descends.
 - Press E near a statue. The first valid claim wins. All bodies move and fight alike. Damage to a statue stops at 20 HP and carries over. Once bound, Shift sprints and Space jumps. Press Space again in mid-air for a boost.
 - Take the stairs or press E by the lift to call it. Walk in and press 0–3, or aim at the floor on the cabin panel and press E. Everyone shares one car. Select the current floor to reopen the doors.
-- Press E at a weapon stand. The first gun in each life comes loaded. E replaces the gun in your hands. You can only carry one. Loaded rounds carry over, sending any excess to reserve. A larger magazine does not draw from reserve until you reload.
+- Press E at a weapon stand. If unarmed, you receive one loaded magazine. E replaces the gun in your hands. You can only carry one. Loaded rounds carry over, sending any excess to reserve. A larger magazine does not draw from reserve until you reload.
+- A fallen player leaves their weapon and all remaining rounds. Walk over the rounds to collect what you can carry. Press E for the weapon. If unarmed, you load it from the drop and your reserve. A dropped gun never creates extra ammunition. Unclaimed items stay until the round ends.
 - Click once per shot, or hold for automatic fire with the R1, AK-47 or M16A1. Release and press again after changing guns or reloading.
 - Orange cases add up to 15 rounds of universal ammunition, up to 120 in reserve. Swapping never discards excess rounds. Press R to reload. An undamaged statue starts at 100 HP. Mint cases add up to 30 HP each, up to 200 HP. Each floor has two of each type. Cases stay until collected, then reappear elsewhere after 4.5 seconds if a spot is clear.
 - Each kill earns a point. Death returns the victim to ghost form. A used body returns eight seconds after release. Everyone's total remains on the final board, including players who left.
 - Choose Rematch on the scoreboard. The next game starts only when everyone agrees. All 2–8 players must be connected and support rematches, with no bots or departed players. Each round has its own room and scores, with the same names and duration. Lobby exits instead.
 - M toggles sound. Backtick toggles the frame rate in the top right. Esc releases the mouse without pausing the match. Click to resume, or confirm Leave to release the seat.
 
-## Bot playtest before the aim update
-
-One bot can cover the ground-floor gallery with a Winchester. In two scripted Chrome rounds the exposed player took the first hit 0.46–0.66 seconds after picking up the Colt and died about 1.8 seconds later. Returning to the same stand led to a second death before rearming. Flying upstairs to Splice instead gave the player a full M1911 and 29 seconds before the next hit. Both rounds ended 2–0 to the bot. These are examples, not a human difficulty rating.
-
-Bots can use all four floors. An upper floor offers time to regroup, not permanent cover. With seven bots, a slower player may need to leave the ground floor even for the first bind. There is no reserved player statue or immunity after binding.
-
 ## Server and recovery
 
 The client sends controls and interactions to `/ws`, never authoritative positions or scores. The server simulates movement and projectiles at 60 Hz, broadcasts snapshots at 15 Hz plus successful player claims and enforces the original wall-clock deadline. The browser keeps its resume token in session storage. A disconnected body stays vulnerable until death or the end of the reservation.
 
-Each room admits up to 32 distinct participants over its lifetime, including the original bots. After that, new players see “Roster full”. Returning bots and reconnecting people reuse their score rows. Scroll inside the final table with the mouse wheel or swipe vertically to see every row, including players who left. Return stays below the table.
+Each room admits up to 32 distinct participants over its lifetime. After that, new players see “Roster full”. Reconnecting people reuse their score rows. Scroll inside the final table to see every row, including players who left. Return stays below the table.
 
 Run one process per data directory. Private JSON checkpoints include resume tokens. The server saves on joins, interactions, kills, disconnects and expiry, and at least once a second during play. Restarting restores the rooms without extending time. Results expire after 24 hours.
 
@@ -136,7 +127,7 @@ Weapon casts use metres, +X along the bore and +Y up. Set `cast.userData.muzzle`
 
 ## Checks
 
-Build the browser assets first, then run `node --test test/*.mjs`. The tests cover the 15-second boundary after death, competition for seats, restart with a displaced bot, re-entry on Leave, real expiry and weapons. For a browser check, start with seven bots, join in a second session, refresh that session and then confirm Leave. Watch from the ground floor for the displaced ghost.
+Build the browser assets first, then run `node --test test/*.mjs`. Offline simulations still use the old opponent logic to exercise routes and combat. The server package excludes that logic. For live controllers, test a fresh AI invite, idle state, deliberate input, expiry and disconnect. Older saves retain scores without reviving computer opponents.
 
 For optional Linux browser checks, use Chrome with working WebGL and `playwright-core` installed. With the local server running on port 8875:
 

@@ -1,5 +1,5 @@
 import { AMMO, RESERVE, HEALTH, MAX_HEALTH, EYE, GRAVITY, WEAPONS, sightPitch, reloadPlan, reloadPhase } from '../shared/arms.mjs';
-import { canTake, cover, bodyHit } from '../shared/world.mjs';
+import { canTake, canTakeDrop, withinDropReach, cover, bodyHit, dropHeight } from '../shared/world.mjs';
 
 const weapons = new Map(WEAPONS.map(w => [w.id, w]));
 // One of each supply per gallery and office. The two share walkable spots.
@@ -23,6 +23,13 @@ function supplies(prefix, other = []) {
 
 export function initCombat(match) {
   match.shotSeq ??= 0;
+  match.dropSeq ??= 0;
+  match.drops ??= [];
+  // Older saves only tell us about shots still in flight. Count those once
+  // so a hit after recovery always has a corresponding shot.
+  for (const p of match.players) {
+    p.stats ??= { shots: match.shots.filter(s => s.owner === p.id).length, hits: 0, deaths: 0 };
+  }
   match.weapons ??= WEAPONS.map(({ id, x, y, z, level }) => ({ id, x, y, z, level, readyAt: 0 }));
   match.ammo ??= supplies('cache');
   match.health ??= supplies('health', match.ammo);
@@ -30,18 +37,34 @@ export function initCombat(match) {
 }
 
 export function pickup(match, p, id, now) {
+  if (match.ended || !p.online) return false;
   const rack = match.weapons.find(w => w.id === id);
-  if (!rack || match.ended || !p.online || !canTake(p, rack, now)) return false;
-  rack.readyAt = now + 8000;
+  let drop;
+  if (rack) {
+    if (!canTake(p, rack, now)) return false;
+    rack.readyAt = now + 8000;
+  } else {
+    drop = match.drops.find(d => d.id === id);
+    if (!drop || !canTakeDrop(p, drop, match.lift)) return false;
+    id = drop.weapon;
+    drop.weapon = null;
+  }
   // Only the first rack supplies ammunition. A smaller chamber may push
   // reserve above the cache limit. Neither that surplus nor fireAt is lost.
   const capacity = weapons.get(id).mag;
   if (p.weapon) {
     p.reserve += Math.max(0, p.mag - capacity);
     p.mag = Math.min(p.mag, capacity);
+  } else if (drop) {
+    // The rounds may already have been collected by walking over this gun.
+    const loaded = Math.min(capacity, drop.rounds);
+    drop.rounds -= loaded;
+    p.mag = Math.min(capacity, loaded + p.reserve);
+    p.reserve -= p.mag - loaded;
   } else {
     p.mag = capacity;
   }
+  if (drop && !drop.rounds) match.drops.splice(match.drops.indexOf(drop), 1);
   p.weapon = id;
   match.events.push({ type: 'pickup', owner: p.id, weapon: id });
   return true;
@@ -82,21 +105,43 @@ function resupply(match, cache, now, healing) {
     else cache.readyAt = now + 500; // Retry if every alternative is occupied.
     return true;
   }
-  for (const p of match.players) {
-    if (!p.online || !p.body || p.hp <= 0 || p.level !== cache.level || Math.abs(p.y - cache.y) > 1) continue;
-    if (healing ? p.hp >= MAX_HEALTH : p.reserve >= RESERVE) continue;
-    if (Math.hypot(p.x - cache.x, p.z - cache.z) > 1.1) continue;
-    if (healing) {
-      p.hp = Math.min(MAX_HEALTH, p.hp + HEALTH);
-      match.events.push({ type: 'health', owner: p.id });
-    } else {
-      p.reserve = Math.min(RESERVE, p.reserve + AMMO);
-      match.events.push({ type: 'ammo', owner: p.id, weapon: p.weapon });
-    }
-    cache.readyAt = now + 4500;
+  return match.players.some(p => !p.direct && takeSupply(match, p, cache, now, healing));
+}
+
+function takeSupply(match, p, cache, now, healing) {
+  if (cache.readyAt || !p.online || !p.body || p.hp <= 0 || p.level !== cache.level || Math.abs(p.y - cache.y) > 1) return false;
+  if (healing ? p.hp >= MAX_HEALTH : p.reserve >= RESERVE) return false;
+  if (Math.hypot(p.x - cache.x, p.z - cache.z) > 1.1) return false;
+  if (healing) {
+    p.hp = Math.min(MAX_HEALTH, p.hp + HEALTH);
+    match.events.push({ type: 'health', owner: p.id });
+  } else {
+    p.reserve = Math.min(RESERVE, p.reserve + AMMO);
+    match.events.push({ type: 'ammo', owner: p.id, weapon: p.weapon });
+  }
+  cache.readyAt = now + 4500;
+  return true;
+}
+
+function takeRounds(match, p, drop) {
+  if (!drop.rounds || !p.online || p.reserve >= RESERVE || !withinDropReach(p, drop, match.lift, 1.1)) return false;
+  const take = Math.min(drop.rounds, RESERVE - p.reserve);
+  p.reserve += take;
+  drop.rounds -= take;
+  match.events.push({ type: 'ammo', owner: p.id, weapon: p.weapon });
+  return true;
+}
+
+export function collect(match, p, id, now) {
+  const drop = match.drops.find(d => d.id === id);
+  if (drop) {
+    if (!takeRounds(match, p, drop)) return false;
+    if (!drop.rounds && !drop.weapon) match.drops.splice(match.drops.indexOf(drop), 1);
     return true;
   }
-  return false;
+  const kit = match.health.find(q => q.id === id);
+  const cache = kit ?? match.ammo.find(q => q.id === id);
+  return !!cache && takeSupply(match, p, cache, now, !!kit);
 }
 
 function fire(match, p, now) {
@@ -127,6 +172,7 @@ function fire(match, p, now) {
     vx: -Math.sin(aim.yaw) * horizontal, vy: Math.sin(pitch) * w.speed, vz: -Math.cos(aim.yaw) * horizontal,
   };
   match.shots.push(shot);
+  p.stats.shots++;
   match.events.push({ type: 'fire', ...shot });
 }
 
@@ -161,7 +207,16 @@ function advance(match, shot, dt, kill) {
     }
   }
   match.events.push(event);
-  if (target && !statue && !target.hp) kill(match.players.find(p => p.id === shot.owner), target);
+  if (target && !statue) {
+    const shooter = match.players.find(p => p.id === shot.owner);
+    if (shooter) shooter.stats.hits++;
+    if (!target.hp) {
+      const { weapon, mag, reserve, x, z, level } = target;
+      if (weapon || reserve) match.drops.push({ id: `drop-${++match.dropSeq}`, weapon,
+        rounds: mag + reserve, x, y: dropHeight(target), z, level });
+      kill(shooter, target);
+    }
+  }
   return false;
 }
 
@@ -169,6 +224,16 @@ export function combatStep(match, dt, now, kill) {
   if (match.ended) return false;
   for (const rack of match.weapons) if (rack.readyAt && rack.readyAt <= now) rack.readyAt = 0;
   let changed = false;
+  for (let i = match.drops.length - 1; i >= 0; i--) {
+    const drop = match.drops[i];
+    if (!drop.rounds) continue;
+    for (const p of match.players) {
+      if (p.direct || !takeRounds(match, p, drop)) continue;
+      changed = true;
+      if (!drop.rounds) break;
+    }
+    if (!drop.rounds && !drop.weapon) match.drops.splice(i, 1);
+  }
   for (const cache of match.ammo) if (resupply(match, cache, now, false)) changed = true;
   for (const kit of match.health) if (resupply(match, kit, now, true)) changed = true;
   for (const p of match.players) if (p.body && p.weapon) fire(match, p, now);

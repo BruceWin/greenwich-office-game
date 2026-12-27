@@ -24,7 +24,13 @@ async function peer(browser,name,url=origin){
   await page.addInitScript(()=>{
     const Native=window.WebSocket;
     window.WebSocket=class extends Native {
-      constructor(...args){super(...args);window.dropConnection=()=>this.close()}
+      constructor(...args){
+        super(...args);
+        window.dropConnection=()=>this.close();
+        let stalled=false;
+        this.addEventListener('message',e=>{if(stalled)e.stopImmediatePropagation()});
+        window.stallConnection=()=>{stalled=true};
+      }
     };
   });
   page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message)});
@@ -77,7 +83,7 @@ async function look(shooter,yaw,pitch){
   try{
     a=await peer(browser,'Jade');const page=a.page;
     await sleep(500);await shot(page,'lobby');
-    assert.equal(await page.locator('#pvp-bots').inputValue(),'0');
+    assert.equal(await page.locator('#pvp-bots,#pvp-difficulty,#pvp-seat').count(),0);
     await page.locator('#pvp-time').fill('1');await page.locator('#pvp-create').click();
     await wait(()=>a.me,'create');
     assert.match(a.state.code,/^[A-HJ-NP-Z2-9]{6}$/);
@@ -85,6 +91,8 @@ async function look(shooter,yaw,pitch){
     await page.locator('#pvp-start').waitFor();
     assert.equal(await page.locator('#pvp-clock').isVisible(),false);
     assert.ok(await page.locator('#pvp-invite').isVisible());
+    assert.ok(await page.locator('#pvp-assistant').isVisible());
+    assert.equal(a.state.players.length,1);
     await shot(page,'waiting');
     await page.locator('#pvp-start').click();
     await wait(()=>!a.state.waiting,'start');
@@ -207,6 +215,12 @@ async function look(shooter,yaw,pitch){
       }
       sample();
     });
+    // Stall before the game sees the press, longer than the server's 250 ms
+    // input timeout. A new click must still fire, a held trigger must not repeat.
+    await page.evaluate(()=>window.addEventListener('mousedown',()=>{
+      const until=performance.now()+350;
+      while(performance.now()<until){}
+    },{capture:true,once:true}));
     await page.mouse.down();
     // The Colt is ahead and to Bryce's right. Only the victim sees that arc.
     const arc=b.page.locator('#pvp-damage svg');
@@ -326,14 +340,24 @@ async function look(shooter,yaw,pitch){
       assert.deepEqual([a.me.mag,a.me.reserve],[6,7]);
       console.log('Reload recovered',a.me.weapon,a.me.score);
       await wait(()=>a.state.ended&&b.state.ended,'expiry',65000);
+      const scores=p=>p.locator('#pvp-end tbody td').allTextContents();
+      const expected=['1','Jade','1','0','3 / 8','38%','2','Amber','0','1','0 / 0','–'];
       for(const p of [page,b.page]){
         await p.locator('#pvp-end').waitFor({state:'visible'});
         assert.match(await p.locator('#pvp-end').innerText(),/Greenwich Office/i);
-        const scores=await p.locator('tbody tr').allTextContents();
-        console.log(scores);assert.deepEqual(scores,['1Jade1','2Amber0']);
+        assert.deepEqual(await scores(p),expected);
       }
       await shot(b.page,'scores-laptop');
       await shot(page,'scores');
+      const history=page.locator('#pvp-history');
+      await history.locator('summary').click();
+      assert.match(await history.locator('output').textContent(),/Jade eliminated Amber$/);
+      await history.getByRole('button',{name:'Previous point'}).click();
+      assert.deepEqual(await history.locator('b').allTextContents(),['0','0']);
+      await history.getByRole('button',{name:'Next point'}).click();
+      assert.deepEqual(await history.locator('b').allTextContents(),['1','0']);
+      await shot(page,'progression');
+      await history.locator('summary').click();
       await page.getByRole('button',{name:'Rematch'}).click();
       await b.page.getByRole('button',{name:'Accept'}).waitFor();
       const previous=b.connections;
@@ -344,7 +368,7 @@ async function look(shooter,yaw,pitch){
       for(const p of [page,b.page]){
         await p.getByRole('button',{name:'Rematch'}).waitFor();
         await p.getByText(/vote again/i).waitFor();
-        assert.deepEqual(await p.locator('tbody tr').allTextContents(),['1Jade1','2Amber0']);
+        assert.deepEqual(await scores(p),expected);
       }
       await b.page.getByRole('button',{name:'Rematch'}).click();
       await page.getByRole('button',{name:'Accept'}).click();
@@ -381,8 +405,14 @@ async function look(shooter,yaw,pitch){
     await field.waitFor();
     assert.equal(await field.inputValue(),'','A pasted invite is not reused after Leave');
     await b.page.locator('#pvp-name').press('Enter');
+    await b.page.locator('#pvp-start').waitFor();
+    const waitingRoom=b.state.code,connections=b.connections;
+    // The server starts but this socket never delivers the transition to the page.
+    await b.page.evaluate(()=>window.stallConnection());
     await b.page.locator('#pvp-start').click();
     await b.page.locator('#pvp-clock').waitFor();
+    assert.equal(b.connections,connections+1);
+    assert.equal(b.state.code,waitingRoom);
     assert.notEqual(b.state.code,a.state.code);
     await b.page.goto(`${origin}/#room=${a.state.code}`);
     await b.page.evaluate(()=>document.exitPointerLock());

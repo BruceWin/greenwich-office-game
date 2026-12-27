@@ -165,16 +165,22 @@ const {initActors,warmActors,resetActors,predictActor,drawActors,handGeometry,ai
   // Include one of each hidden effect in the pre-lobby draw. compile() alone
   // leaves Chrome waiting for the shader results on the first room snapshot.
   function warmActors(render){
-    const {dial,arc,contacts,figure}=stands.values().next().value;
+    const {dial,arc,contacts,figure,model}=stands.values().next().value;
     const visitor=new T.Mesh(figure.children[0].geometry,spirit);
-    // The narrower lobby camera can miss the visor in the floor mirror.
+    // The support grip has one morph target; the Colt thumb has two.
+    // A remote player needs both shadow variants as well as the colour pass.
+    const grip=new T.Mesh(handGeometry(model,15,'colt-saa','full'),steel);
+    const hand=new T.Mesh(handGeometry(model,16,'colt-saa','first'),steel);
+    grip.frustumCulled=hand.frustumCulled=false;
+    visitor.castShadow=grip.castShadow=hand.castShadow=true;
+    // The narrower lobby camera can miss the visor.
     const visor=figure.getObjectByProperty('material',glass);
     visor.frustumCulled=false;
-    scene.add(visitor,contacts[0]);
+    scene.add(visitor,contacts[0],hand,grip);
     dial.visible=arc.visible=rush.visible=true;
     render();
     dial.visible=arc.visible=rush.visible=false;
-    scene.remove(visitor,contacts[0]);
+    scene.remove(visitor,contacts[0],hand,grip);
     visor.frustumCulled=true;
   }
   // White leaves the stone unchanged and keeps the mapped shader active
@@ -286,7 +292,7 @@ const {initActors,warmActors,resetActors,predictActor,drawActors,handGeometry,ai
     for(const part of shape.children){
       part.material=mine?ownSpirit:spirit;
       part.castShadow=part.receiveShadow=false;
-      if(mine){part.renderOrder=10;part.layers.set(1)} // omit from the floor mirror
+      if(mine)part.renderOrder=10;
     }
     root.add(shape);return root;
   }
@@ -388,6 +394,25 @@ const {initActors,warmActors,resetActors,predictActor,drawActors,handGeometry,ai
       if(relax){
         closed.morphAttributes.position=[relaxed.attributes.position];
         closed.morphAttributes.normal=[relaxed.attributes.normal];
+      }
+      if(id===16&&weapon==='colt-saa'){
+        // Sweep only the thumb over the spur. The other four fingers keep
+        // their grip even at full cock; target zero is still the gate pinch.
+        const pos=position.clone(),norm=normal.clone(),firstView=size==='first';
+        const turn=new T.Quaternion().setFromEuler(new T.Euler(firstView?-.4:-.15,firstView?-.29:-.26,0));
+        turn.premultiply(fit.rotation.clone().invert()).multiply(fit.rotation);
+        pivot.fromArray(trigger[0]).multiplyScalar(.001);
+        let j=parts[id].attributes.position.count;
+        for(let k=first;k<first+3;k++){
+          const end=j+parts[k].attributes.position.count;
+          for(;j<end;j++){
+            v.fromBufferAttribute(position,j).sub(pivot).applyQuaternion(turn).add(pivot);
+            pos.setXYZ(j,v.x,v.y,v.z);
+            v.fromBufferAttribute(normal,j).applyQuaternion(turn);
+            norm.setXYZ(j,v.x,v.y,v.z);
+          }
+        }
+        closed.morphAttributes.position.push(pos);closed.morphAttributes.normal.push(norm);
       }
       poses.set(fit,closed);
     }
@@ -579,7 +604,7 @@ const {initActors,warmActors,resetActors,predictActor,drawActors,handGeometry,ai
     }else worldCue(key,.72,mine?null:p,me);
   }
 
-  function drawActors(snapshot,me,dt,age){
+  function drawActors(snapshot,me,dt,age,frameGap){
     // The occupied suite is drawn at local zero. In transit the closed
     // cabin is our coordinate frame, so no intermediate slab sweeps by.
     const base=(lift.riding?snapshot.lift.at:level)*storey;
@@ -607,9 +632,7 @@ const {initActors,warmActors,resetActors,predictActor,drawActors,handGeometry,ai
       }
     }
     // Spread each move over one 15 Hz update plus half a tick for jitter.
-    // If a packet is late, stop at the last confirmed position, even at a wall.
     const remaining=4.5*tick-age;
-    const blend=remaining>0?dt/(dt+remaining):1;
     for(const other of snapshot.players){
       // A disconnected player can still be hit until the server releases the body.
       if(!other.online&&!other.body)continue;
@@ -627,7 +650,9 @@ const {initActors,warmActors,resetActors,predictActor,drawActors,handGeometry,ai
         visitors.set(p.id,v);scene.add(v.root);
       }
       const {root,pos}=v;
-      const t=mine||pos.distanceToSquared(p)>4?1:blend;
+      // Catch up after a missed draw, but keep the stair reveal tied to capped motion.
+      const gap=frameGap>dt&&(onStairFlight(pos)||onStairFlight(p))?dt:frameGap;
+      const t=mine||remaining<=0||pos.distanceToSquared(p)>4?1:gap/(gap+remaining);
       pos.lerp(p,t);v.yaw+=atan2(sin(p.yaw-v.yaw),cos(p.yaw-v.yaw))*t;
       root.position.copy(pos);root.position.y-=base;
       root.rotation.y=v.yaw+PI;

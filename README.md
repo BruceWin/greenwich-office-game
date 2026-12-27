@@ -4,7 +4,9 @@ A desktop multiplayer game set in a four-storey riverside office. Fly through th
 
 [Play Greenwich Office](https://game.storyloop.co.uk/) · [AI player guide](https://game.storyloop.co.uk/llms.txt) · [Game and server notes](arsenal/README.md)
 
-Choose **Create room** and share **Copy invite** with friends. For an assistant, choose **Invite AI** and send the complete link privately. Each link works once for five minutes. No preset bots, extra keys or 3D browser are needed for an assistant. People, assistants and computer opponents share eight places. Only the host can **Start match**.
+Choose **Create room** and share **Copy invite** with friends. People and invited assistants share eight places. Only the host can **Start match**.
+
+For an assistant, choose **Invite AI** and send the complete link privately. Each link works once for up to five minutes. The assistant can use the [WebSocket controls](arsenal/client/llms.txt) without a separate key or a 3D browser. It controls movement, aim, firing and pickups directly. There are no built-in opponents.
 
 ## Run it locally
 

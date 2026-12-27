@@ -153,9 +153,10 @@ function fitExhibit(figure,model){
   ground(figure,plinth.getObjectByName(figure.name),0);
   const span=new T.Box3().setFromObject(figure.parent).getSize(new T.Vector3());
   figure.parent.userData.exhibit={span,height:span.y/2,portrait:true};
-  // The same recessed fittings wash the benches on the upper landings.
+  // The same recessed fittings appear above the upper landings.
   const x=figure.parent.position.x,z=figure.parent.position.z;
   const beam=new T.SpotLight(lamp.color,11,4.8,.49,.72);
+  beam.visible=false;
   beam.position.set(x*.76,3.85,z+1.4);beam.target.position.set(x,2.04,z);
   scene.add(beam,beam.target);
   instance(ceiling,cylinder,trim,x*.76,3.95,z+1.4,.24,.1,.24,bronze);

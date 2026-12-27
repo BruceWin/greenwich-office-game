@@ -33,6 +33,17 @@ export function modelConfig() {
 export function observation(data) {
   if (!['ghost', 'unarmed', 'armed'].includes(data?.phase) || !Array.isArray(data.choices)) return;
   const frame = { phase: data.phase, choices: [...new Set(data.choices)] };
+  // Keep the small model's menu bounded without losing movement or combat
+  // when several players fall nearby. The assistant API still offers every drop.
+  if (frame.choices.length > 26 && Array.isArray(data.room?.drops)) {
+    const offered = new Set(frame.choices);
+    frame.choices = frame.choices.filter(c => !/^(take|collect):drop-\d+$/.test(c));
+    for (const drop of data.room.drops.toSorted((a, b) => a.metres - b.metres)) {
+      for (const choice of [`take:${drop.id}`, `collect:${drop.id}`]) {
+        if (frame.choices.length < 26 && offered.delete(choice)) frame.choices.push(choice);
+      }
+    }
+  }
   if (frame.choices.length > 26 || !frame.choices.every(c => typeof c === 'string' && /^[a-z0-9:_-]{1,64}$/.test(c))) return;
   for (const key of ['floor', 'hp', 'mag', 'reserve']) {
     if (Number.isFinite(data[key])) frame[key] = data[key];

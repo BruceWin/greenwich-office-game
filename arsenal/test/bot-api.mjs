@@ -24,6 +24,19 @@ async function next(ws, predicate = () => true) {
   assert.fail('Socket closed before expected message');
 }
 
+const receipt = (ws, seq, status) => next(ws, m => m.type === 'receipt' && m.seq === seq && m.status === status);
+
+async function released(ws) {
+  const frames = [];
+  ws.on('message', data => frames.push(JSON.parse(data)));
+  const [code, reason] = await once(ws, 'close');
+  assert.equal(code, 1000);
+  assert.equal(reason.toString(), 'Seat released');
+  const results = frames.filter(m => m.type === 'result');
+  if (results.length) assert.equal(frames.at(-1), results[0]);
+  return results;
+}
+
 async function start(t, { enabled = true, fixture, clock = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'bot-api-'));
   const file = join(dir, 'keys.json');
@@ -78,9 +91,9 @@ async function start(t, { enabled = true, fixture, clock = false } = {}) {
       return reply;
     },
     assistant: (headers = { host }) => open('/assistant', headers),
-    async redeem(pass) {
+    async redeem(pass, mode) {
       const ws = await open('/assistant', { host });
-      send(ws, { type: 'join', pass });
+      send(ws, { type: 'join', pass, mode });
       const frame = await next(ws);
       assert.equal(frame.type, 'state');
       return { ws, ...frame };
@@ -91,61 +104,177 @@ async function start(t, { enabled = true, fixture, clock = false } = {}) {
       assert.equal((await once(ws, 'close'))[0], 1008);
     },
     bot: id => open('/bot', auth(id)),
-    invited: ({ id, key }) => open('/bot', { host, 'X-Bot-Id': id, Authorization: `Bearer ${key}` }),
     denied: (headers, path = '/bot') => assert.rejects(open(path, headers), /Unexpected server response: 403/),
     save: code => readFile(join(env.DATA_DIR, `${code}.json`), 'utf8'),
   };
 }
 
-test('private links claim house bots before adding seats and restore their behaviour on release', { timeout }, async t => {
-  const { create, human, invite, assistant, refused, save } = await start(t, { enabled: false });
-  const room = await create(2), { code } = room;
-  const guest = await human({ type: 'join', code, name: 'Guest' });
-  const bystander = [];
-  const record = data => bystander.push(data.toString());
-  room.ws.on('message', record);
-  const first = await invite(guest.ws);
-  assert.match(first.pass, /^[\w-]{22,}$/);
-  await next(room.ws, m => m.type === 'state');
-  room.ws.off('message', record);
-  assert.ok(!bystander.join('').includes(first.pass));
-  const second = await invite(room.ws);
-  assert.ok(second.pass && second.pass !== first.pass);
-  const { ws: third, ...welcome } = await human({ type: 'join', code, name: 'Third' });
-  assert.ok((await invite(third)).pass);
-  const checkpoint = await save(code);
-  const browser = await assistant({ host, Origin: `https://${host}` });
-  send(browser, { type: 'join', pass: first.pass });
-  const state = await next(browser);
-  assert.equal(state.type, 'state');
-  assert.deepEqual(state.observation.room.bodies.map(b => b.id), ['b0', 'b1']);
-  send(browser, { type: 'choose', seq: state.seq, choice: `support:${guest.id}` });
-  assert.ok((await invite(guest.ws)).pass);
-  await refused(first.pass);
-  const shell = await assistant();
-  send(shell, { type: 'join', pass: second.pass });
-  const other = await next(shell);
-  assert.notEqual(other.observation.self, state.observation.self);
-  const snapshot = await next(room.ws);
-  assert.equal(snapshot.players.length, 5);
-  for (const secret of [first.pass, second.pass]) {
-    for (const data of [JSON.stringify([state, other, snapshot, welcome]), checkpoint]) assert.ok(!data.includes(secret));
+test('a default invited guest stays idle, moves only for its requested duration and leaves on disconnect', { timeout }, async t => {
+  const { create, invite, redeem, save } = await start(t);
+  const room = await create(0);
+  const { ws, observation, seq } = await redeem((await invite(room.ws)).pass);
+  assert.equal(observation.mode, 'direct');
+  assert.equal(observation.phase, 'ghost');
+  assert.deepEqual(observation.choices, []);
+  for (const key of ['supporting', 'floors', 'visible', 'supply', 'contact']) assert.ok(!(key in observation));
+  const me = view => view.room.players.find(p => p.id === observation.self);
+  const initial = me(observation);
+  const startAt = performance.now();
+  for (let i = 0; i < 5; i++) assert.deepEqual(me((await next(ws)).observation), initial);
+  assert.ok(performance.now() - startAt < 1000, 'Direct play should stream at about 10 Hz');
+  // A more recent observation alone does not supersede a delayed response.
+  send(ws, { type: 'control', seq, forward: 1, durationMs: 300 });
+  const accepted = await receipt(ws, seq, 'accepted');
+  assert.ok(accepted.until > observation.room.now);
+  const { type, ...done } = await receipt(ws, seq, 'completed');
+  const stopped = (await next(ws)).observation;
+  assert.deepEqual(stopped.lastDecision, done);
+  assert.ok(me(stopped).z < initial.z - 1);
+  const fresh = await next(ws);
+  assert.equal(me(fresh.observation).z, me(stopped).z);
+  send(ws, { type: 'control', seq: fresh.seq, up: 1, durationMs: 5000 });
+  await receipt(ws, fresh.seq, 'accepted');
+  const moving = await next(room.ws, m => m.players?.[1]?.y > 0);
+  assert.doesNotMatch(JSON.stringify(moving), /lastDecision|receipt|durationMs/);
+  ws.terminate();
+  const left = await next(room.ws, m => m.players?.[1]?.online === false);
+  assert.equal((await next(room.ws)).players[1].y, left.players[1].y);
+  assert.doesNotMatch(await save(room.code), /lastDecision|receipt|durationMs/);
+});
+
+test('direct actions return private lifecycle receipts and invalidate earlier bodies and weapons', { timeout }, async t => {
+  const fixture = createMatch('DIRECT', 1, Date.now(), true);
+  const host = addPlayer(fixture, 'Host');
+  connect(host);
+  fixture.drops = [{ id: 'drop-1', x: -3.3, y: 0, z: 17.25, level: 0, weapon: 'colt-m1911', rounds: 12 }];
+  const { bot, human, advance } = await start(t, { fixture, clock: true });
+  const { code, ws: spectator } = await human({ type: 'resume', code: fixture.code, token: host.token });
+  const ws = await bot();
+  send(ws, { type: 'join', code });
+  const lobby = await next(ws);
+  assert.equal(lobby.observation.mode, 'direct');
+  send(spectator, { type: 'start', code });
+  const ghost = await next(ws, m => m.observation?.phase === 'ghost');
+  send(ws, { type: 'control', seq: lobby.seq, action: 'bind', id: 'b0' });
+  await receipt(ws, lobby.seq, 'rejected');
+  send(ws, { type: 'control', seq: ghost.seq, forward: 1, yaw: .61, durationMs: 1500 });
+  await receipt(ws, ghost.seq, 'accepted');
+  const action = async (seq, action, id) => {
+    const both = Promise.all([receipt(ws, seq, 'accepted'), receipt(ws, seq, 'completed')]);
+    send(ws, { type: 'control', seq, action, id });
+    await both;
+  };
+  const near = await next(ws, m => m.observation?.room.bodies[0].metres < 1.6);
+  await action(near.seq, 'stop');
+  const readyToBind = await next(ws), preBind = await next(ws);
+  await action(readyToBind.seq, 'bind', 'b0');
+  send(ws, { type: 'control', seq: preBind.seq, fire: true });
+  assert.match((await receipt(ws, preBind.seq, 'rejected')).reason, /body/i);
+  const bound = await next(ws, m => m.observation?.phase === 'unarmed');
+  await action(bound.seq, 'collect', 'drop-1');
+  const ready = await next(ws), prePickup = await next(ws);
+  await action(ready.seq, 'pickup', 'drop-1');
+  send(ws, { type: 'control', seq: prePickup.seq, fire: true });
+  assert.match((await receipt(ws, prePickup.seq, 'rejected')).reason, /weapon/i);
+  const armed = await next(ws, m => m.observation?.phase === 'armed');
+  assert.deepEqual(armed.observation.choices, []);
+  assert.equal(armed.observation.room.players.find(p => p.id === ghost.observation.self).mag, 7);
+  send(ws, { type: 'control', seq: armed.seq, fire: true });
+  await receipt(ws, armed.seq, 'accepted');
+  await next(spectator, m => m.players?.[1].mag === 6);
+  const fired = receipt(ws, armed.seq, 'completed');
+  await advance(100);
+  assert.equal((await fired).shots, 1);
+  const reload = await next(ws);
+  send(ws, { type: 'control', seq: reload.seq, action: 'reload' });
+  await receipt(ws, reload.seq, 'accepted');
+  const cancelled = receipt(ws, reload.seq, 'cancelled');
+  await action((await next(ws)).seq, 'stop');
+  assert.equal((await cancelled).reason, 'stopped');
+  const live = await next(spectator, m => !m.players[1].reloadAt);
+  assert.equal(live.players[1].mag, 6);
+  assert.doesNotMatch(JSON.stringify(live), /lastDecision|receipt/);
+});
+
+test('direct sequence windows, mode errors and metrics are scoped to the claiming socket', { timeout }, async t => {
+  const { create, bot, assistant, invite, redeem, advance } = await start(t, { clock: true });
+  const room = await create(0);
+  const { pass } = await invite(room.ws);
+  for (const mode of [null, 'autonomous', 'auto', ['direct']]) {
+    const invalid = await assistant();
+    send(invalid, { type: 'join', mode, pass });
+    assert.equal((await once(invalid, 'close'))[0], 1008);
   }
-  assert.equal((await next(browser)).observation.supporting, guest.id);
-  browser.close();
-  await once(browser, 'close');
-  await refused(first.pass);
-  const replacement = await invite(guest.ws);
-  assert.ok(replacement.pass && replacement.pass !== first.pass);
-  const again = await assistant();
-  send(again, { type: 'join', pass: replacement.pass });
-  const fresh = await next(again);
-  assert.equal(fresh.observation.self, state.observation.self);
-  assert.equal(fresh.observation.supporting, null);
-  const closed = once(again, 'close');
-  guest.ws.terminate();
-  assert.equal((await closed)[0], 1000);
-  assert.ok((await invite(third)).pass);
+  const ws = await bot();
+  send(ws, { type: 'join', code: room.code });
+  const other = await next(ws);
+  assert.equal(other.observation.mode, 'direct');
+  const ai = await redeem(pass, 'direct');
+  const reject = async msg => {
+    send(ai.ws, { type: 'control', ...msg });
+    const response = await receipt(ai.ws, msg.seq ?? null, 'rejected');
+    assert.ok(response.reason);
+    return response.reason;
+  };
+  await reject({ seq: other.seq, action: 'stop' });
+  await reject({ forward: 1 });
+  await reject({ type: 'choose', seq: ai.seq, choice: 'fly:3' });
+  const invalid = await next(ai.ws);
+  await reject({ seq: invalid.seq, action: 'bind', id: 'b0', forward: 1 });
+  await reject({ seq: invalid.seq, up: 1 });
+  const old = await next(ai.ws), current = await next(ai.ws);
+  await advance(1499);
+  send(ai.ws, { type: 'control', seq: current.seq, action: 'stop' });
+  await receipt(ai.ws, current.seq, 'completed');
+  await reject({ seq: old.seq, action: 'stop' });
+  const expired = await next(ai.ws);
+  await advance(1500);
+  await reject({ seq: expired.seq, action: 'stop' });
+  const fresh = await next(ai.ws);
+  assert.equal(fresh.observation.lastDecision.status, 'rejected');
+  assert.ok(!('lastDecision' in (await next(ws)).observation));
+  await advance(101);
+  send(ai.ws, { type: 'control', seq: fresh.seq, action: 'stop' });
+  await receipt(ai.ws, fresh.seq, 'completed');
+  const closed = released(ai.ws);
+  await advance(60_000);
+  const [result] = await closed;
+  assert.equal(result.mode, 'direct');
+  assert.deepEqual(result.orders, { accepted: 2, rejected: 7, repeats: 1, meanReplyMs: 800 });
+});
+
+test('a displaced key can join afresh but cannot resume its old seat or controls', { timeout }, async t => {
+  const { create, human, bot, denied } = await start(t);
+  const { ws: host, code } = await create(0);
+  const ws = await bot();
+  send(ws, { type: 'join', code });
+  const { observation, seq } = await next(ws);
+  await denied(auth());
+  send(ws, { type: 'control', seq, up: 1, durationMs: 5000 });
+  await receipt(ws, seq, 'accepted');
+  const old = frame => frame.players.find(p => p.id === observation.self);
+  await next(host, m => old(m).y > 0);
+  for (let i = 0; i < 6; i++) await human({ type: 'join', code, name: `Guest ${i}` });
+  const unused = await next(ws);
+  const closed = released(ws);
+  const last = await human({ type: 'join', code, name: 'Last' });
+  assert.deepEqual(await closed, []);
+  const full = await next(host, m => !old(m).online);
+  assert.equal(full.players.filter(p => p.online && !p.bot).length, 8);
+  send(last.ws, { type: 'leave' });
+  const free = await next(host, m => !m.players.find(p => p.id === last.id).online);
+  assert.equal(free.players.some(p => p.bot && p.online), false);
+  const fresh = await bot();
+  send(fresh, { type: 'join', code, mode: 'direct' });
+  const joined = await next(fresh);
+  assert.notEqual(joined.observation.self, observation.self);
+  assert.ok(!('lastDecision' in joined.observation));
+  send(fresh, { type: 'control', seq: unused.seq, up: 1 });
+  await receipt(fresh, unused.seq, 'rejected');
+  const after = await next(host);
+  assert.equal(old(after).y, old(full).y);
+  assert.equal(old(after).online, false);
+  assert.deepEqual(after.players.filter(p => p.bot && p.online).map(p => p.id), [joined.observation.self]);
 });
 
 test('zero presets: a guest can invite multiple assistants without reserving seats; leaving releases all', { timeout }, async t => {
@@ -175,43 +304,44 @@ test('zero presets: a guest can invite multiple assistants without reserving sea
 });
 
 test('lobby frames show attached seats without gameplay and start promptly with fresh offers', { timeout }, async t => {
-  const { human, invite, redeem, invited, save } = await start(t);
-  const room = await human({ type: 'create', name: 'Host', bots: 1, minutes: 3, waiting: true });
+  const { human, invite, redeem, bot, save } = await start(t);
+  const room = await human({ type: 'create', name: 'Host', bots: 0, minutes: 3, waiting: true });
   const { code, ws } = room;
   const guest = await human({ type: 'join', code, name: 'Guest' });
   const link = await invite(guest.ws);
-  const raw = await invited(room.botInvites[0]);
+  const raw = await bot();
   send(raw, { type: 'join', code });
   const house = await next(raw);
   assert.equal(house.observation.phase, 'waiting');
+  assert.equal(house.observation.mode, 'direct');
+  send(raw, { type: 'control', seq: house.seq, forward: 1 });
+  assert.deepEqual(await next(raw), { type: 'receipt', seq: house.seq, status: 'rejected', reason: 'Waiting for start' });
   const ai = await redeem(link.pass);
   const { lobby, self } = ai.observation;
   assert.equal(ai.observation.phase, 'waiting');
+  assert.equal(ai.observation.mode, 'direct');
   assert.deepEqual(ai.observation.choices, []);
+  assert.ok(!('lastDecision' in ai.observation));
   assert.equal(ai.observation.room, undefined);
   assert.equal(lobby.minutes, 3);
   assert.equal(lobby.host, room.id);
   assert.equal(lobby.endsAt, JSON.parse(await save(code)).endsAt);
   assert.deepEqual(lobby.players.map(p => [p.id, p.bot, p.controlled]), [
-    [room.id, false, false], [house.observation.self, true, true], [guest.id, false, false], [self, true, true],
+    [room.id, false, false], [guest.id, false, false], [house.observation.self, true, true], [self, true, true],
   ]);
   assert.ok(lobby.players.every(p => p.name && !('x' in p) && !('token' in p)));
   const humanFrame = await next(ws, m => m.players?.length === 4);
   assert.equal(humanFrame.players.filter(p => p.controlled).length, 2);
-  for (const choice of [`support:${guest.id}`, 'fly:3']) {
-    send(ai.ws, { type: 'choose', seq: ai.seq, choice });
-    assert.equal((await next(ai.ws)).type, 'error');
-  }
   const started = next(ai.ws, m => m.observation?.phase === 'ghost');
   const before = performance.now();
   send(ws, { type: 'start', code });
   const live = await started;
   assert.ok(performance.now() - before < 800, 'Do not wait for the 1s interval');
-  assert.equal(live.observation.supporting, null);
-  assert.ok(live.observation.choices.includes('fly:3'));
+  assert.ok(!('lastDecision' in live.observation));
+  assert.deepEqual(live.observation.choices, []);
   assert.equal(live.observation.lobby, undefined);
-  send(ai.ws, { type: 'choose', seq: ai.seq, choice: 'fly:3' });
-  assert.equal((await next(ai.ws)).type, 'error');
+  send(ai.ws, { type: 'control', seq: ai.seq, up: 1 });
+  await receipt(ai.ws, ai.seq, 'rejected');
   ai.ws.terminate();
   await next(ws, m => m.players?.some(p => p.id === self && !p.online));
 });
@@ -255,7 +385,7 @@ test('pending assistant sockets are bounded without blocking raw keys or human a
   const { assistant, denied, create, bot } = await start(t);
   for (let i = 0; i < 16; i++) await assistant();
   await denied({ host }, '/assistant');
-  const { code } = await create(1);
+  const { code } = await create(0);
   const ws = await bot();
   send(ws, { type: 'join', code });
   assert.equal((await next(ws)).type, 'state');
@@ -268,9 +398,9 @@ test('assistant requires a trusted origin or shell and a pass in the first frame
   await denied({ host }, '/assistant?pass=invalid');
   const unjoined = await open('/ws', { host, Origin: `https://${host}` });
   assert.match((await invite(unjoined)).message, /join/i);
-  const room = await create(1);
+  const room = await create(0);
   const { pass } = await invite(room.ws);
-  for (const frame of [{ type: 'join', code: room.code }, { type: 'join', pass: room.botInvites[0].key },
+  for (const frame of [{ type: 'join', code: room.code }, { type: 'join', pass: keys.alpha },
     { type: 'join', pass: [pass] }, { type: 'choose', pass }]) {
     const ws = await assistant();
     send(ws, frame);
@@ -283,7 +413,7 @@ test('assistant requires a trusted origin or shell and a pass in the first frame
 
 test('passes expire five minutes from issue or at game over; active controllers last until game over', { timeout }, async t => {
   const { human, invite, assistant, refused, advance } = await start(t, { clock: true });
-  const { ws: hostSocket, code } = await human({ type: 'create', name: 'Host', bots: 2, minutes: 6 });
+  const { ws: hostSocket, code } = await human({ type: 'create', name: 'Host', bots: 0, minutes: 6 });
   const { ws } = await human({ type: 'join', name: 'Guest', code });
   const { pass, until } = await invite(ws);
   // The host precedes the bots in the roster, so game over releases by inviter first.
@@ -323,39 +453,13 @@ test('links respect human reconnect grace and do not displace anyone at redempti
   await refused(pending.pass);
 });
 
-test('only the host receives private invitations, each limited to its room and bot', { timeout }, async t => {
-  const { create, human, invited, save } = await start(t, { enabled: false });
-  const room = await create(2), other = await create(1);
-  const [a, b] = room.botInvites;
-  const guest = await human({ type: 'join', name: 'Guest', code: room.code });
-  assert.equal(guest.botInvites, undefined);
-  assert.equal((await create(0)).botInvites, undefined);
-  const frame = await next(guest.ws, m => m.type === 'state');
-  for (const secret of [a.key, b.key]) {
-    assert.ok(!JSON.stringify(frame).includes(secret));
-    assert.ok(!(await save(room.code)).includes(secret));
-  }
-  await assert.rejects(invited({ ...a, key: b.key }), /403/);
-  const wrong = await invited(b);
-  send(wrong, { type: 'join', code: other.code });
-  assert.equal((await once(wrong, 'close'))[0], 1008);
-  for (const invite of [a, b]) {
-    const ws = await invited(invite);
-    send(ws, { type: 'join', code: room.code });
-    assert.equal((await next(ws)).type, 'state');
-    await assert.rejects(invited(invite), /403/);
-  }
-});
-
-test('an invited assistant sees its floor and supports an exact human seat until cancelled', { timeout }, async t => {
-  const { human, invited, create } = await start(t, { enabled: false });
-  const host = await create(1), { code } = host;
+test('an invited assistant sees its floor without private orders or credentials', { timeout }, async t => {
+  const { human, invite, redeem, create } = await start(t, { enabled: false });
+  const host = await create(0), { code } = host;
   const guest = await human({ type: 'join', code, name: 'Host' });
-  const [invite] = host.botInvites;
-  const ws = await invited(invite);
-  send(ws, { type: 'join', code });
-  const first = await next(ws);
-  const { room, self, choices } = first.observation;
+  const { pass } = await invite(guest.ws);
+  const { observation } = await redeem(pass);
+  const { room, self, choices } = observation;
   assert.deepEqual(room.players.filter(p => p.name === 'Host').map(p => p.id), [host.id, guest.id]);
   const me = room.players.find(p => p.bot);
   assert.equal(me.id, self);
@@ -372,31 +476,24 @@ test('an invited assistant sees its floor and supports an exact human seat until
   assert.deepEqual(room.lift.directory, ['Operations', 'Design studio', 'Engineering', 'Executive suite']);
   assert.equal(room.lift.queue, undefined);
   assert.ok(room.health.length && room.ammo.length && room.lift && room.shots && room.endsAt > room.now);
-  for (const secret of [code, host.token, guest.token, invite.key]) assert.ok(!JSON.stringify(first).includes(secret));
-  assert.ok(!choices.includes(`support:${self}`));
-  assert.ok(choices.includes(`support:${host.id}`) && choices.includes(`support:${guest.id}`));
-  send(ws, { type: 'choose', seq: first.seq, choice: `support:${guest.id}` });
-  const assigned = await next(ws);
-  assert.equal(assigned.observation.supporting, guest.id);
-  assert.ok(assigned.observation.choices.includes('support:off'));
-  const bound = await next(ws, m => m.observation?.phase === 'armed');
-  assert.equal(bound.observation.supporting, guest.id);
-  send(ws, { type: 'choose', seq: bound.seq, choice: 'support:off' });
-  const cancelled = await next(ws);
-  assert.equal(cancelled.type, 'state');
-  assert.equal(cancelled.observation.supporting, null);
+  for (const secret of [code, host.token, guest.token, pass]) assert.ok(!JSON.stringify(observation).includes(secret));
+  assert.deepEqual(choices, []);
 });
 
 test('flying changes the floor feed, not the human HUD or another floor’s visibility', { timeout }, async t => {
-  const { create, invited } = await start(t);
-  const { code, id, botInvites, ws: host } = await create(1);
-  const ws = await invited(botInvites[0]);
+  const { create, bot } = await start(t);
+  const { code, ws: host } = await create(0);
+  const ws = await bot();
   send(ws, { type: 'join', code });
   const ground = await next(ws);
-  assert.ok(!ground.observation.choices.includes('bind:b6'));
-  send(ws, { type: 'choose', seq: ground.seq, choice: 'fly:3' });
+  send(ws, { type: 'control', seq: ground.seq, up: 1, durationMs: 3000 });
+  const { type, ...accepted } = await receipt(ws, ground.seq, 'accepted');
+  const flying = await next(ws, m => m.observation?.lastDecision);
+  assert.deepEqual(flying.observation.lastDecision, accepted);
+  assert.notEqual(flying.observation.floor, 3, 'The order was accepted before arrival');
   const top = await next(ws, m => m.observation?.floor === 3);
-  const { room, choices, floors } = top.observation;
+  assert.deepEqual(top.observation.lastDecision, flying.observation.lastDecision);
+  const { room, choices } = top.observation;
   assert.ok(!JSON.stringify(top).includes('Host'));
   assert.deepEqual(room.stairContacts, []);
   assert.deepEqual(room.building, ground.observation.room.building);
@@ -405,18 +502,17 @@ test('flying changes the floor feed, not the human HUD or another floor’s visi
   ]);
   assert.deepEqual(room.building.floors[0].stands[0], { name: 'Colt Single Action Army', x: -4.65, z: 26.75 });
   assert.doesNotMatch(JSON.stringify(room.building), /available|readyAt|owner|players|health|ammo/);
-  assert.ok(!choices.includes(`support:${id}`));
-  assert.deepEqual(floors, { b6: 3, b7: 3 });
+  assert.deepEqual(choices, []);
+  assert.deepEqual(room.bodies.map(b => b.id), ['b6', 'b7']);
   assert.deepEqual(room.landmarks.filter(l => l.to != null).map(l => l.to), [2]);
   assert.ok(!room.landmarks.some(l => l.label.includes('promenade')));
   assert.deepEqual(room.weapons.map(w => w.id), ['sa-r1', 'ak-47', 'm16a1']);
   assert.ok(room.health.length === 2 && room.ammo.length === 2);
   assert.ok([...room.health, ...room.ammo].every(q => q.id.includes('-3-')));
-  assert.ok(choices.includes('bind:b6'));
   const human = await next(host, m => m.players?.[1].level === 3);
   assert.equal(human.players.length, 2);
   assert.equal(human.landmarks, undefined);
-  send(ws, { type: 'choose', seq: top.seq, choice: 'fly:1' });
+  send(ws, { type: 'control', seq: top.seq, up: -1, durationMs: 1500 });
   const middle = await next(ws, m => m.observation?.floor === 1);
   assert.deepEqual(middle.observation.room.landmarks.filter(l => l.to != null).map(l => l.to), [2, 0]);
 });
@@ -430,7 +526,7 @@ test('bot HTTP limits return a retry delay without spending browser joins', { ti
   upgrade.destroy();
   assert.equal(upgrade.statusCode, 429);
   assert.ok(+upgrade.headers['retry-after'] >= 1 && +upgrade.headers['retry-after'] <= 60);
-  await create(1);
+  await create(0);
   for (let i = 1; i <= 241; i++) {
     const [response] = await once(get(base + '/llms.txt', { headers: { host } }), 'response');
     response.resume();
@@ -441,27 +537,27 @@ test('bot HTTP limits return a retry delay without spending browser joins', { ti
 
 test('a burst on an open bot socket gets one 429, then a fresh order works without reconnecting', { timeout }, async t => {
   const { create, bot } = await start(t);
-  const { code } = await create(1);
+  const { code } = await create(0);
   const ws = await bot();
   send(ws, { type: 'join', code });
   await next(ws);
   const messages = [];
   ws.on('message', raw => messages.push(JSON.parse(raw)));
-  for (let i = 0; i < 36; i++) send(ws, { type: 'choose', seq: -1, choice: 'jump' });
+  for (let i = 0; i < 36; i++) send(ws, { type: 'control', seq: -1, up: 1 });
   const limited = await next(ws, m => m.status === 429);
   assert.equal(limited.retryAfter, 1);
-  assert.equal(messages.filter(m => m.type === 'error' && !m.status).length, 29);
+  assert.equal(messages.filter(m => m.type === 'receipt' && m.status === 'rejected').length, 29);
   await new Promise(resolve => setTimeout(resolve, limited.retryAfter * 1000));
   assert.equal(messages.filter(m => m.status === 429).length, 1);
-  const frame = await next(ws, m => m.observation?.phase === 'armed');
-  send(ws, { type: 'choose', seq: frame.seq, choice: 'support:1' });
-  assert.equal((await next(ws)).observation.supporting, '1');
+  const frame = await next(ws, m => m.type === 'state');
+  send(ws, { type: 'control', seq: frame.seq, up: 1 });
+  await receipt(ws, frame.seq, 'accepted');
 });
 
 test('unset keys disable permanent controllers; invalid or reused secrets fail closed without logging them', { timeout }, async t => {
   const server = await start(t, { enabled: false });
   await server.denied(auth());
-  await server.create(1);
+  await server.create(0);
   const dir = await mkdtemp(join(tmpdir(), 'bad-keys-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'keys.json');
@@ -476,7 +572,7 @@ test('unset keys disable permanent controllers; invalid or reused secrets fail c
   }
 });
 
-test('only headless, authenticated, bounded connections can join; no controller can create a seat', { timeout }, async t => {
+test('only authenticated headless controllers can join /bot and none can create a room', { timeout }, async t => {
   const { create, bot, denied } = await start(t);
   for (const headers of [{ host }, { host, 'X-Bot-Id': 'alpha' }, { ...auth(), 'X-Bot-Id': 'beta' },
     { ...auth(), host: 'b.game.storyloop.co.uk' }, { ...auth(), Origin: `https://${host}` },
@@ -484,7 +580,7 @@ test('only headless, authenticated, bounded connections can join; no controller 
   await denied(auth(), '/bot?code=ABCDEF');
   await denied(auth(), '/ws');
   const { code } = await create(0);
-  for (const message of [{ type: 'create', name: 'No', bots: 1 }, { type: 'join', code }, { type: 'join', code: 'XXXXXX' }]) {
+  for (const message of [{ type: 'create', name: 'No' }, { type: 'join', code, mode: 'autonomous' }, { type: 'join', code: 'XXXXXX' }]) {
     const ws = await bot();
     send(ws, message);
     assert.equal((await once(ws, 'close'))[0], 1008);
@@ -497,113 +593,115 @@ test('only headless, authenticated, bounded connections can join; no controller 
   assert.equal((await once(flood, 'close'))[0], 1006);
 });
 
-test('a choice moves only the original bot; losing the controller leaves autonomous play and allows reclaim', { timeout }, async t => {
-  const { create, bot, denied, save } = await start(t);
-  const { ws: human, code, token } = await create(1);
-  const ws = await bot();
-  await denied(auth());
-  send(ws, { type: 'join', code });
-  const state = await next(ws);
-  assert.equal(state.type, 'state');
-  assert.equal(state.observation.phase, 'ghost');
-  assert.ok(state.observation.choices.includes('fly:3'));
-  assert.ok(!JSON.stringify(state).includes(token));
-  const other = await bot('beta');
-  send(other, { type: 'join', code });
-  assert.equal((await once(other, 'close'))[0], 1008);
-  send(ws, { type: 'choose', seq: state.seq, choice: 'fly:3' });
-  const frame = await next(human, m => m.players?.[1].y > 4);
-  assert.equal(frame.players.length, 2);
-  assert.equal(frame.players[0].y, 0);
-  assert.ok(frame.players[1].bot);
-  const closed = once(ws, 'close');
-  ws.terminate();
-  await closed;
-  await next(human, m => m.players?.[1].seq > frame.players[1].seq + 2);
-  const replacement = await bot();
-  send(replacement, { type: 'join', code });
-  const ghost = await next(replacement);
-  assert.equal(ghost.observation.phase, 'ghost');
-  send(replacement, { type: 'choose', seq: state.seq, choice: 'fly:3' });
-  assert.equal((await next(replacement)).type, 'error');
-  const bound = await next(human, m => m.players?.[1].body);
-  assert.notEqual(bound.players[1].level, 3, 'Disconnect cleared the flight order');
-  send(replacement, { type: 'choose', seq: ghost.seq, choice: ghost.observation.choices[0] });
-  assert.equal((await next(replacement)).type, 'error');
-  send(replacement, { type: 'input', forward: 1 });
-  assert.equal((await once(replacement, 'close'))[0], 1008);
-  const checkpoint = await save(code);
-  for (const text of [checkpoint, JSON.stringify(frame), JSON.stringify(state)]) {
-    assert.ok(!text.includes(keys.alpha) && !text.includes('alpha'));
-  }
-});
-
-test('a friend replaces an ordinary bot before an invited assistant, then the assistant before a human', { timeout }, async t => {
-  const { create, human, invited } = await start(t);
-  const { ws: host, code, botInvites } = await create(2);
-  const ws = await invited(botInvites[0]);
-  send(ws, { type: 'join', code });
-  const { observation: { self } } = await next(ws);
-  for (let i = 0; i < 6; i++) await human({ type: 'join', name: `Guest ${i}`, code });
-  const full = await next(host, m => m.players?.length === 9);
-  assert.deepEqual(full.players.filter(p => p.bot && p.online).map(p => p.id), [self]);
-  assert.equal((await next(ws)).type, 'state');
-  const closed = once(ws, 'close');
-  const friend = await human({ type: 'join', name: 'Friend', code });
-  assert.equal((await closed)[0], 1000);
-  const frame = await next(host, m => m.players?.length === 10);
-  assert.equal(frame.players.filter(p => p.online).length, 8);
-  assert.ok(frame.players.every(p => p.bot !== p.online));
-  assert.ok(frame.players.find(p => p.id === friend.id).online);
-  send(friend.ws, { type: 'leave' });
-  await next(host, m => m.players?.some(p => p.id === self && p.online && p.seq > 0));
-  const again = await invited(botInvites[0]);
-  send(again, { type: 'join', code });
-  assert.equal((await next(again)).observation.self, self);
-});
-
-test('delayed choices take effect once; older, invalid and expired decisions cannot override them', { timeout }, async t => {
-  const fixture = createMatch('ARMEDB', 1, Date.now());
-  const p = addPlayer(fixture, 'Armed', true);
-  connect(p);
-  Object.assign(p, { x: 0, z: 22, body: 'b0', hp: 100, weapon: 'colt-saa', mag: 6, reserve: 30 });
-  fixture.bodies[0].owner = p.id;
-  const { bot, human } = await start(t, { fixture });
-  const { ws: spectator } = await human({ type: 'join', name: 'Observer', code: fixture.code });
+test('the floor feed identifies loose gear without rack timers or other floors', { timeout }, async t => {
+  const fixture = createMatch('GEARAB', 1, Date.now());
+  const drop = { id: 'drop-1', weapon: 'ak-47', rounds: 11, x: 0, y: 0, z: 18, level: 0 };
+  fixture.drops = [drop, { ...drop, id: 'drop-2', level: 1, y: 4.4 }];
+  const { bot } = await start(t, { fixture });
   const ws = await bot();
   send(ws, { type: 'join', code: fixture.code });
-  const first = await next(ws), second = await next(ws);
-  assert.ok(second.seq > first.seq);
-  assert.ok(first.observation.choices.includes('jump') && second.observation.choices.includes('jump'));
-  const choose = (seq, choice) => send(ws, { type: 'choose', seq, choice });
-  choose(first.seq, 'jump');
-  await next(spectator, m => m.players?.[0].jumps === 1);
-  choose(first.seq, 'patrol:1');
-  assert.equal((await next(ws)).type, 'error');
-  const third = await next(ws);
-  assert.deepEqual(third.observation.recent.map(e => e.type), ['jumped', 'landed']);
-  choose(third.seq, 'patrol:0');
-  choose(second.seq, 'patrol:1');
-  assert.equal((await next(ws)).type, 'error');
-  const fourth = await next(ws);
-  assert.equal(fourth.type, 'state');
-  choose(fourth.seq, 'teleport');
-  assert.equal((await next(ws)).type, 'error');
-  const old = await next(ws);
-  for (let i = 0; i < 6; i++) assert.equal((await next(ws)).type, 'state');
-  choose(old.seq, 'patrol:0');
-  assert.equal((await next(ws)).type, 'error');
+  const { observation: { room, choices } } = await next(ws);
+  assert.equal(room.drops.length, 1);
+  const [item] = room.drops;
+  assert.deepEqual([item.id, item.weapon, item.rounds, item.x, item.y, item.z], ['drop-1', 'ak-47', 11, 0, 0, 18]);
+  assert.ok(!('readyAt' in item) && Number.isFinite(item.turnDegrees) && item.metres > 0);
+  assert.deepEqual(choices, []);
+});
+
+test('humans and assistants get scoring kills only at expiry, timed from lobby start', { timeout }, async t => {
+  const fixture = createMatch('POINTS', 1, Date.now(), true);
+  const { code } = fixture;
+  for (const [i, z] of [25, 19, 16].entries()) {
+    const p = addPlayer(fixture, 'Alex');
+    connect(p);
+    Object.assign(p, { x: 0, y: 0, z, body: fixture.bodies[i].id, hp: 20 });
+    fixture.bodies[i].owner = p.id;
+  }
+  Object.assign(fixture.players[0], { weapon: 'colt-m1911', mag: 7 });
+  const { human, advance, invite, redeem } = await start(t, { fixture, clock: true });
+  const resume = p => human({ type: 'resume', code, token: p.token });
+  const [shooter, first, observer] = await Promise.all(fixture.players.map(resume));
+  await advance(83_000);
+  send(shooter.ws, { type: 'start', code });
+  await next(observer.ws, m => !m.waiting);
+  for (const score of [1, 2]) {
+    await advance(score === 1 ? 1250 : 3000);
+    for (const fire of [false, true]) send(shooter.ws, { type: 'input', body: 'b0', weapon: 'colt-m1911',
+      forward: 0, right: 0, up: 0, run: false, jump: false, yaw: 0, pitch: -.1, seq: 2 * score + Number(fire), fire });
+    const live = await next(observer.ws, m => m.players[0].score === score);
+    assert.ok(!('timeline' in live));
+  }
+  send(first.ws, { type: 'leave' });
+  await next(observer.ws, m => !m.players[1].online);
+  const ai = await redeem((await invite(shooter.ws)).pass);
+  assert.doesNotMatch(JSON.stringify(ai), /"timeline"/);
+  const closed = released(ai.ws), final = next(observer.ws, m => m.ended);
+  await advance(60_000 - 4250);
+  const timeline = [{ ms: 1250, killer: '1', victim: '2' }, { ms: 4250, killer: '1', victim: '3' }];
+  assert.deepEqual((await final).timeline, timeline);
+  assert.deepEqual((await closed)[0].timeline, timeline);
+});
+
+test('only attached controllers get the human scoreboard at the round deadline', { timeout }, async t => {
+  const fixture = createMatch('FINALE', 1, Date.now());
+  const host = addPlayer(fixture, 'Host');
+  connect(host);
+  const gone = addPlayer(fixture, 'Gone');
+  connect(gone);
+  disconnect(fixture, gone, Date.now(), true);
+  host.score = 3;
+  host.stats = { deaths: 1, hits: 5, shots: 12 };
+  gone.score = 1;
+  gone.stats = { deaths: 3, hits: 2, shots: 8 };
+  const { human, invite, redeem, bot, advance } = await start(t, { fixture, clock: true });
+  const { code, ws } = await human({ type: 'resume', token: host.token, code: fixture.code });
+  const raw = await bot();
+  send(raw, { type: 'join', code });
+  const { self } = (await next(raw)).observation;
+  const ai = await redeem((await invite(ws)).pass);
+  const guest = await human({ type: 'join', code, name: 'Guest' });
+  const early = await redeem((await invite(guest.ws)).pass);
+  const observer = await human({ type: 'join', code, name: 'Observer' });
+  const earlyClosed = released(early.ws), rawClosed = released(raw), aiClosed = released(ai.ws);
+  await advance(fixture.endsAt - ai.observation.room.now - 1);
+  guest.ws.close();
+  assert.deepEqual(await earlyClosed, []);
+  const last = await next(ai.ws, m => m.observation?.room.now === fixture.endsAt - 1);
+  assert.equal(last.observation.room.now, fixture.endsAt - 1);
+  const final = next(observer.ws, m => m.ended);
+  await advance(1);
+  send(ws, { type: 'leave' });
+  send(ai.ws, { type: 'control', seq: last.seq, up: 1 });
+  const standings = await final;
+  assert.doesNotMatch(JSON.stringify(standings), /orders|meanReplyMs/);
+  const players = standings.players.map(({ id, name, score, stats }) => ({ id, name, score, ...stats }));
+  assert.deepEqual(players[1], { id: gone.id, name: 'Gone', score: 1, deaths: 3, hits: 2, shots: 8 });
+  assert.deepEqual(await rawClosed, [{ type: 'result', mode: 'direct', self, players,
+    orders: { accepted: 0, rejected: 0, repeats: 0, meanReplyMs: null } }]);
+  assert.deepEqual(await aiClosed, [{ type: 'result', mode: 'direct', self: ai.observation.self, players,
+    orders: { accepted: 0, rejected: 0, repeats: 0, meanReplyMs: null } }]);
+});
+
+test('an expired waiting lobby closes assistants without results', { timeout }, async t => {
+  const { human, invite, redeem, advance } = await start(t, { clock: true });
+  const { ws } = await human({ type: 'create', name: 'Host', minutes: 1, waiting: true });
+  const ai = await redeem((await invite(ws)).pass);
+  const closed = released(ai.ws);
+  await advance(30 * 60_000);
+  assert.deepEqual(await closed, []);
 });
 
 test('room expiry closes the controller and blocks reclaim of the ended match', { timeout }, async t => {
   const fixture = createMatch('ENDNOW', 1, Date.now());
-  connect(addPlayer(fixture, 'Bot', true));
   fixture.endsAt = Date.now() + 1500;
   const { bot } = await start(t, { fixture });
   const ws = await bot();
   send(ws, { type: 'join', code: fixture.code });
   assert.equal((await next(ws)).type, 'state');
-  assert.equal((await once(ws, 'close'))[0], 1000);
+  assert.deepEqual(await released(ws), [{ type: 'result', mode: 'direct', self: '1',
+    orders: { accepted: 0, rejected: 0, repeats: 0, meanReplyMs: null }, players: [
+    { id: '1', name: 'AI 1', score: 0, deaths: 0, hits: 0, shots: 0 },
+  ] }]);
   const again = await bot();
   send(again, { type: 'join', code: fixture.code });
   assert.equal((await once(again, 'close'))[0], 1008);

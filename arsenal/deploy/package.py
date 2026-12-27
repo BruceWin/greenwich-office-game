@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parents[1]
 output = root / '.amp/in/hosting'
-server = ('index.mjs', 'http.mjs', 'match.mjs', 'combat.mjs', 'bots.mjs', 'navigation.mjs', 'bot-api.mjs', 'sightline.mjs')
+server = ('index.mjs', 'http.mjs', 'match.mjs', 'combat.mjs', 'bot-api.mjs', 'sightline.mjs')
 shared = ('world.mjs', 'arms.mjs', 'blockers.json')
 public = ('index.html', 'ai.html', 'llms.txt', 'play.mjs', 'game.css', 'game.mjs', 'three.min.js', 'icon.svg', 'sound.mjs', *shared)
 

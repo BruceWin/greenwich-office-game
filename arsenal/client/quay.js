@@ -2,7 +2,9 @@ const quayDoors=new T.Group(),upperBays=new T.Group(),cornices=new T.Group();
 
 function fitQuay(curtain){
   const satin=brass.clone().lerp(stone,.44),seal=new T.Color(0x211c18),edge=new T.Color(0x376964);
-  const leaf=glazing.clone();leaf.color.setHex(0x91c5c2);leaf.opacity=.24;leaf.forceSinglePass=true;
+  // Three or four leaves overlap against a reflective sidelight. Tint the
+  // layers without computing the same glossy reflection on each one.
+  const leaf=new T.MeshBasicMaterial({color:0x95b8b6,transparent:true,opacity:.24,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
   const sill=plane.clone().rotateX(-PI/2),inlay=trim.clone();
   inlay.polygonOffset=true;inlay.polygonOffsetUnits=-2;
   for(const {x,start,end} of World.QUAY_DOORS){

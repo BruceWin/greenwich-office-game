@@ -1,4 +1,4 @@
-const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
+const {initUI,drawLobby,drawUI,uiError,copyInvite,copyAI}=(()=>{
   const root=document.createElement('div');
   root.id='pvp';
   const get=id=>root.querySelector('#pvp-'+id);
@@ -51,24 +51,6 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     }
   }
 
-  function setBotInvites(invites){
-    const button=get('seat');
-    button.hidden=!invites?.length;
-    button.onclick=null;
-    if(button.hidden)return;
-    let index=0;
-    const label=()=>button.title=`Download private seat.json for a local assistant (${index+1}/${invites.length})`;
-    label();
-    button.onclick=()=>{
-      const file=document.createElement('a');
-      file.href=URL.createObjectURL(new Blob([JSON.stringify(invites[index])],{type:'application/json'}));
-      file.download='seat.json';file.click();
-      setTimeout(()=>URL.revokeObjectURL(file.href),1000);
-      uiError(`Seat ${index+1} · Keep the file private`);
-      index=(index+1)%invites.length;label();
-    };
-  }
-
   async function copyAI({pass,until,message}){
     if(!match||match.ended)return;
     if(!pass)return uiError(message);
@@ -103,17 +85,6 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
             <label><input type="number" id="pvp-time" aria-label="Match minutes" min="1" max="30" value="5" required> min</label>
             <button type="button" id="pvp-more" aria-label="One minute more">+</button>
           </div>
-          <div class="pvp-field pvp-length" title="Computer opponents. You can invite assistants even with zero bots.">
-            <button type="button" id="pvp-remove" aria-label="Remove a bot">−</button>
-            <label><input type="number" id="pvp-bots" aria-label="Computer opponents" min="0" max="7" value="0" required> <span id="pvp-unit">bots</span></label>
-            <button type="button" id="pvp-add" aria-label="Add a bot">+</button>
-          </div>
-          <div id="pvp-difficulty" role="radiogroup" aria-label="Bot difficulty" hidden>
-            <span>Bot skill</span>
-            <label><input type="radio" name="difficulty" value="easy" checked>Easy</label>
-            <label><input type="radio" name="difficulty" value="normal">Normal</label>
-            <label><input type="radio" name="difficulty" value="hard">Hard</label>
-          </div>
           <button class="pvp-stone" id="pvp-create">Create room</button>
           <input class="pvp-field" id="pvp-code" aria-label="Room code" placeholder="Room code" autocapitalize="characters" spellcheck="false" maxlength="6">
           <button class="pvp-stone" id="pvp-join">Join</button>
@@ -129,7 +100,7 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
             <div class="pvp-sharing">
               <small>Room <svg class="pvp-people" viewBox="0 0 24 20" aria-label="Players online"><circle cx="9" cy="6" r="4"/><path d="M2 18v-1a7 5 0 0 1 14 0v1M16 3a3.5 3.5 0 0 1 0 7m2 2q4 1 4 5v1"/></svg> <span id="pvp-count"></span></small>
               <b id="pvp-room"></b><button id="pvp-invite" aria-keyshortcuts="I"><kbd aria-hidden="true">I</kbd><span>Copy invite</span></button>
-              <button id="pvp-assistant" title="Copy a fresh, single-use link for an assistant">Invite AI</button><button id="pvp-seat" aria-label="Download private seat file" hidden>↓</button>
+              <button id="pvp-assistant" title="Copy a fresh, single-use link for an assistant">Invite AI</button>
               <textarea id="pvp-invite-text" aria-label="Private AI invitation" readonly hidden></textarea>
             </div>
             <span id="pvp-arrival" role="status" hidden></span>
@@ -166,7 +137,20 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
         <div class="pvp-totals">
           <h2 id="pvp-result">Time’s up</h2>
           <div class="pvp-rule" id="pvp-result-name">Greenwich Office</div>
-          <div class="pvp-ranking" tabindex="0"><table aria-label="Final scores"><thead><tr><th>#</th><th>Player</th><th>Points</th></tr></thead><tbody></tbody></table></div>
+          <div class="pvp-ranking" tabindex="0"><table aria-label="Final scores">
+            <thead><tr><th>#</th><th>Player</th><th>Points</th><th>Deaths</th><th>Hits / shots</th><th>Accuracy</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <details id="pvp-history" hidden>
+            <summary>Score progression</summary>
+            <div id="pvp-bars"></div>
+            <div class="pvp-scrub">
+              <button aria-label="Previous point">‹</button>
+              <input type="range" min="0" aria-label="Scoring play">
+              <button aria-label="Next point">›</button>
+            </div>
+            <output aria-live="polite"></output>
+          </details>
           <div class="pvp-again">
             <button class="pvp-stone" id="pvp-rematch" hidden>Rematch</button>
             <button class="pvp-stone" id="pvp-return">Lobby</button>
@@ -189,21 +173,16 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     const tile=document.createElement('canvas');tile.width=370;tile.height=300;
     tile.getContext('2d').drawImage(hallStone.image,-7,-30);
     root.style.setProperty('--slab',`url(${tile.toDataURL('image/jpeg',.94)})`);
-    const name=get('name'),minutes=get('time'),bots=get('bots'),code=get('code');
-    for(const [field,less,more] of [[minutes,get('less'),get('more')],[bots,get('remove'),get('add')]]){
-      field.oninput=()=>{
-        less.disabled=field.valueAsNumber<=Number(field.min);
-        more.disabled=field.valueAsNumber>=Number(field.max);
-        if(field===bots){
-          text(get('unit'),bots.valueAsNumber===1?'bot':'bots');
-          get('difficulty').hidden=!bots.validity.valid||!bots.valueAsNumber;
-        }
-        status.textContent='';
-      };
-      less.onclick=()=>{field.stepDown();field.oninput()};
-      more.onclick=()=>{field.stepUp();field.oninput()};
-      field.oninput();
-    }
+    const name=get('name'),minutes=get('time'),code=get('code');
+    const less=get('less'),more=get('more');
+    minutes.oninput=()=>{
+      less.disabled=minutes.valueAsNumber<=Number(minutes.min);
+      more.disabled=minutes.valueAsNumber>=Number(minutes.max);
+      status.textContent='';
+    };
+    less.onclick=()=>{minutes.stepDown();minutes.oninput()};
+    more.onclick=()=>{minutes.stepUp();minutes.oninput()};
+    minutes.oninput();
     const back=get('back');
     const invite=get('invite');
     invite.onclick=copyInvite;
@@ -247,12 +226,11 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
       if(!name.value.trim()){name.focus();return uiError('Enter a player name')}
       if(joining&&!roomCode.test(code.value)){code.select();return uiError('Enter the six-character code')}
       if(!joining&&!minutes.validity.valid){minutes.focus();return uiError('Choose 1–30 minutes')}
-      if(!joining&&!bots.validity.valid){bots.focus();return uiError('Choose 0–7 bots')}
       status.textContent=joining?'Joining…':'Creating…';
       get('join').disabled=get('create').disabled=true;
       document.activeElement.blur();
       if(joining)join(name.value.trim(),code.value);
-      else create(name.value.trim(),minutes.valueAsNumber,bots.valueAsNumber,bots.valueAsNumber?form.elements.difficulty.value:undefined);
+      else create(name.value.trim(),minutes.valueAsNumber);
     };
     form.onkeydown=e=>{
       if(e.key==='Enter'&&(e.target===code||e.target===name&&code.value)){
@@ -300,7 +278,9 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     const radius=portrait?r*1.75:r;
     camera.position.set(x+Math.sin(angle)*radius,1.29+.28*phase,z+Math.cos(angle)*radius);
     camera.lookAt(camera.position.x-Math.sin(angle+offset)*radius,y-(portrait?radius*.23:0),camera.position.z-Math.cos(angle+offset)*radius);
-    lobby.firstElementChild.style.opacity=Math.max(0,1-26*(1-phase),t>=1?1-26*phase:0);
+    const fade=Math.max(0,1-26*(1-phase),t>=1?1-26*phase:0);
+    lobby.firstElementChild.style.opacity=fade;
+    return fade===0;
   }
 
   function totals(snapshot,me){
@@ -315,8 +295,54 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
       row.insertCell().textContent=rank;
       row.insertCell().textContent=p.name;
       row.insertCell().textContent=p.score;
+      const s=p.stats;
+      row.insertCell().textContent=s?.deaths??'–';
+      row.insertCell().textContent=s?`${s.hits} / ${s.shots}`:'–';
+      row.insertCell().textContent=s?.shots?`${Math.round(100*s.hits/s.shots)}%`:'–';
     });
     rows.closest('div').scrollTop=0;
+    const history=get('history'),bars=get('bars'),plays=snapshot.timeline;
+    history.open=false;
+    history.hidden=!plays?.length;
+    bars.replaceChildren();
+    if(history.hidden)return;
+    // Keep each player in the same lane, even when the lead changes.
+    const maximum=Math.max(...snapshot.players.map(p=>p.score));
+    const lanes=new Map();
+    for(const row of rows.rows){
+      const lane=document.createElement('div');
+      lane.innerHTML='<bdi></bdi><span></span><b></b>';
+      lane.firstChild.textContent=row.cells[1].textContent;
+      if(row.dataset.player===me.id)lane.className='pvp-me';
+      lanes.set(row.dataset.player,lane);
+      bars.append(lane);
+    }
+    const range=history.querySelector('input'),[back,next]=history.querySelectorAll('button');
+    range.max=plays.length;
+    range.value=plays.length;
+    range.oninput=()=>{
+      const n=range.valueAsNumber,play=plays[n-1];
+      const scores=new Map();
+      for(let i=0;i<n;i++){
+        const id=plays[i].killer;
+        scores.set(id,(scores.get(id)??0)+1);
+      }
+      for(const [id,lane] of lanes){
+        const score=scores.get(id)??0;
+        text(lane.lastChild,score);
+        lane.children[1].style.setProperty('--points',`${100*score/maximum}%`);
+      }
+      const seconds=Math.floor((play?.ms??0)/1000);
+      const clock=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+      const name=id=>lanes.get(id).firstChild.textContent;
+      const label=play?`${clock} · ${name(play.killer)} eliminated ${name(play.victim)}`:'0:00 · Start';
+      text(history.querySelector('output'),label);
+      range.setAttribute('aria-valuetext',`${n} of ${plays.length} · ${label}`);
+      back.disabled=!n;next.disabled=n===plays.length;
+    };
+    back.onclick=()=>{range.stepDown();range.oninput()};
+    next.onclick=()=>{range.stepUp();range.oninput()};
+    range.oninput();
   }
 
   function flash(node,duration){
@@ -410,7 +436,7 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
       separation=null;
       ghost=null;passageAt=null;rift.hidden=true;
       for(const panel of [lobby,play,results])panel.hidden=panel!==next;
-      if(screen!==play){setBotInvites();get('invite-text').onblur()}
+      if(screen!==play)get('invite-text').onblur();
       if(screen===lobby)syncInvite();
       if(screen===results){totals(snapshot,me);lastVote=revote=false}
     }
@@ -545,6 +571,7 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     text(identity,showScores||passageAt!==null?'':aimedName(snapshot,me));
     const inside=World.inCabin(me);
     play.classList.toggle('pvp-panel',interaction?.type==='floor');
+    play.classList.toggle('pvp-loot',interaction?.type==='pickup'&&interaction.id.startsWith('drop-'));
     // A quiet duel can span four floors. Give both players a brief floor cue,
     // never a bearing or a live trail through the lift or stairs.
     let rival;
@@ -596,6 +623,12 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
       }
       const door=World.OFFICE_DOOR,toDoor=hypot(from.x-door.x,from.z-door.z);
       let distance=Infinity,ready=Infinity;
+      for(const item of snapshot.drops??[]){
+        if(item.level!==me.level||!(me.weapon?item.rounds:item.weapon&&(item.rounds||me.reserve)))continue;
+        const viaDoor=!first&&toDoor>.5&&(item.z-door.z)*(me.z-door.z)<0;
+        const d=viaDoor?toDoor+hypot(item.x-door.x,item.z-door.z):hypot(item.x-me.x,item.z-me.z);
+        if(d<distance){distance=d;target=viaDoor?door:item}
+      }
       if(!onStairFlight(me))for(const item of items){
         if(item.level!==me.level)continue;
         if(item.readyAt){ready=Math.min(ready,item.readyAt);continue}
@@ -656,5 +689,5 @@ const {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI}=(()=>{
     }
     notice.hidden=now>=noticeUntil;
   }
-  return {initUI,drawLobby,drawUI,uiError,copyInvite,setBotInvites,copyAI};
+  return {initUI,drawLobby,drawUI,uiError,copyInvite,copyAI};
 })();

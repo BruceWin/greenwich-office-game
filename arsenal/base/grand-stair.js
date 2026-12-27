@@ -1,7 +1,7 @@
 function fitGrandStair(){
-  const champagne=brass.clone().lerp(stone,.52),shadow=bronze.clone().multiplyScalar(.42);
+  const champagne=brass.clone().lerp(stone,.52);
   const rise=half/12,going=(stairStart-landing)/12;
-  const marble=hallMarble(8,6),metal=trim.clone(),timber=new T.MeshStandardMaterial({roughness:.36});
+  const marble=honedMarble(8,6),metal=trim.clone(),timber=new T.MeshStandardMaterial({roughness:.36});
   marble.roughness=.34;
   const glass=glazing.clone();glass.opacity=.13;glass.forceSinglePass=true;
 
@@ -29,13 +29,13 @@ function fitGrandStair(){
         face(mat,span(left,right,a,y+h,b,y+top),tint,
           mat===marble?[u,p,u+.242,p,u+.242,q,u,q]:[]);
       }
+      // Light inlays on both faces mark each dark tread from either direction.
       strip(marble,stone,0,-rise,0,-.052);
-      strip(metal,shadow,0,-.052,0,-.04);
+      strip(metal,champagne,0,-.052,0,-.04);
       strip(marble,white,0,-.04,0,-.006);
       strip(marble,white,0,-.006,.006,0);
       strip(marble,white,.006,0,.032,0);
-      // Read as one dark bronze inlay even when the edge is only a pixel deep.
-      strip(metal,bronze,.032,0,.065,0);
+      strip(metal,champagne,.032,0,.065,0);
       strip(marble,white,.065,0,going,0);
     }
     // A satin soffit sits up inside the two bronze stringers. Keep its

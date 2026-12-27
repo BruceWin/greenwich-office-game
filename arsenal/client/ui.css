@@ -32,7 +32,7 @@
   width:clamp(310px,32vw,466px); margin:auto 0 auto 7vw; padding:24px 0 52px;
   --row-gap:clamp(16px,3vh,28px); gap:var(--row-gap) clamp(18px,1.75vw,30px); text-align:center; container-type:inline-size;
 }
-#pvp h1, .pvp-rule, .pvp-name, #pvp-create { grid-column:1 / -1 }
+#pvp h1, .pvp-rule, .pvp-name, .pvp-length, #pvp-create { grid-column:1 / -1 }
 #pvp h1, #pvp h2 { margin:0; text-transform:uppercase; font:normal 13.5cqw/1.05 var(--roman); letter-spacing:.063em; text-indent:.063em; text-shadow:0 3px 6px #0008 }
 .pvp-rule { display:flex; align-items:center; gap:1.4em; font:600 14px var(--roman); color:var(--gold); letter-spacing:.32em; margin:-.6em 0 1.8em }
 .pvp-rule::before, .pvp-rule::after { content:''; height:1px; flex:1; background:linear-gradient(90deg,transparent,#d1b174) }
@@ -46,25 +46,14 @@
 .pvp-name svg { width:22px; flex:none; stroke:var(--gold); stroke-width:1.6; fill:none }
 #pvp-code { text-align:center; letter-spacing:.17em; text-transform:uppercase }
 #pvp-code::placeholder { text-transform:none }
-#pvp .pvp-invited :is(.pvp-length,#pvp-create,#pvp-difficulty) { display:none }
+#pvp .pvp-invited :is(.pvp-length,#pvp-create) { display:none }
 #pvp #pvp-back { grid-column:1 / -1; color:var(--gold); margin-top:8px; font-size:14px }
 #pvp-back:hover { text-decoration:underline }
 #pvp .pvp-length button { width:27%; height:100%; color:var(--gold); font:24px var(--roman) }
 #pvp .pvp-length button:not(:disabled):hover { background:#ebc98c20 }
 .pvp-length label { white-space:nowrap; cursor:text; color:#ded7c9 }
 #pvp .pvp-length input { appearance:textfield; width:2.1ch; text-align:right; color:var(--ivory) }
-#pvp #pvp-bots { width:1.3ch }
 .pvp-length input::-webkit-inner-spin-button, .pvp-length input::-webkit-outer-spin-button { appearance:none; margin:0 }
-#pvp-difficulty {
-  grid-column:1 / -1; display:flex; align-items:center; margin-top:calc(8px - var(--row-gap));
-  color:#ded7c9; font-size:clamp(14px,4cqw,17px);
-}
-#pvp-difficulty span { margin-right:5%; color:var(--gold) }
-#pvp-difficulty label { position:relative; flex:1; line-height:34px; background:#080b0b66; cursor:pointer }
-#pvp-difficulty input { position:absolute; inset:0; height:100%; margin:0; opacity:0; cursor:pointer }
-#pvp-difficulty label:hover { background:#edca8b20 }
-#pvp-difficulty label:has(:checked) { color:var(--ink); background:var(--gold); font-weight:600 }
-#pvp-difficulty label:has(:focus-visible) { outline:2px solid var(--ivory); outline-offset:2px; z-index:1 }
 
 /* Carved lettering, a honed face, two courses of moulding and a shadow gap. */
 #pvp .pvp-stone {
@@ -176,6 +165,7 @@
 #pvp-damage.pvp-directional svg { display:block }
 .pvp-context, #pvp-notice { position:absolute; left:50%; transform:translateX(-50%); text-align:center; width:max-content; max-width:92vw; overflow-wrap:anywhere }
 .pvp-context { top:59%; display:grid; justify-items:center; gap:4px }
+.pvp-loot .pvp-context { top:72% }
 /* Keep the floor name beside the buttons, clear of the next numeral. */
 .pvp-panel .pvp-context { top:50%; left:calc(50% + 13vmin); transform:translateY(-50%); max-width:35vw }
 .pvp-panel .pvp-reticle { background:transparent; outline:1px solid #fff6e3ba; width:12px; height:12px }
@@ -202,16 +192,15 @@
   clip-path:polygon(50% 12%,70% 78%,50% 63%,30% 78%);
 }
 #pvp #pvp-leave { position:absolute; right:var(--edge); top:calc(var(--edge)*.67 + 62px); padding:10px 16px; border:1px solid #e8cf9d99; font-size:13px; font-weight:600; background:#0b1214c9 }
-#pvp :is(#pvp-invite,#pvp-assistant,#pvp-seat) { margin-left:9px; padding:7px 11px; min-height:36px; font:600 13px system-ui; border:1px solid #e8cf9d99; background:#0b1214c9; vertical-align:middle }
-#pvp #pvp-seat { margin-left:0; border-left:0; font-size:16px }
-#pvp :is(#pvp-invite,#pvp-assistant,#pvp-seat):hover, #pvp-leave:hover { color:var(--gold) }
+#pvp :is(#pvp-invite,#pvp-assistant) { margin-left:9px; padding:7px 11px; min-height:36px; font:600 13px system-ui; border:1px solid #e8cf9d99; background:#0b1214c9; vertical-align:middle }
+#pvp :is(#pvp-invite,#pvp-assistant):hover, #pvp-leave:hover { color:var(--gold) }
 #pvp-invite-text { position:fixed; z-index:2; top:60%; left:50%; transform:translateX(-50%); width:min(540px,80vw); height:9rem; padding:12px; pointer-events:auto; user-select:text; color:var(--ivory); background:var(--ink); border:1px solid var(--gold) }
 .pvp-locked :is(#pvp-leave,.pvp-sharing) { display:none }
 #pvp-play:not(.pvp-locked) #pvp-notice { bottom:var(--edge); padding:9px 16px; background:#0b1214e6 }
 
 #pvp-end { display:grid; place-items:center; background:#080e10ad; overflow:auto }
 .pvp-totals {
-  display:flex; flex-direction:column; gap:22px; width:min(90vw,510px); max-height:92dvh; padding:clamp(20px,4vw,46px);
+  display:flex; flex-direction:column; gap:22px; width:min(94vw,710px); max-height:92dvh; padding:clamp(20px,4vw,46px);
   background:linear-gradient(125deg,#182021f7,#101514fa); border-block:2px solid #af9361; text-align:center;
 }
 #pvp h2 { font-size:clamp(30px,4vw,49px) }
@@ -220,22 +209,33 @@
 .pvp-ranking table { width:100%; border-collapse:collapse; text-align:left; overflow-wrap:anywhere }
 .pvp-ranking th { position:sticky; top:0; color:var(--gold); background:#141b1b; font-size:13px; font-weight:550 }
 .pvp-ranking :is(th,td) { padding:9px 12px; border-bottom:1px solid #e0caa02e }
-.pvp-ranking :is(th,td):last-child { text-align:right; width:5em }
+.pvp-ranking :is(th,td):nth-child(n+3) { text-align:right; white-space:nowrap; width:1% }
+.pvp-ranking td:nth-child(3) { font-weight:650 }
 .pvp-ranking :is(th,td):first-child { width:3em }
 .pvp-me { color:#ffdea2; background:#f4cb8214; font-weight:650 }
 .pvp-ready td:nth-child(2)::after { content:'✓' / 'Ready'; float:right; color:var(--gold); font-weight:650 }
+.pvp-ranking:has(+ #pvp-history[open]) { display:none }
+#pvp-history { color:var(--gold); font-size:14px }
+#pvp-history summary { cursor:pointer; width:fit-content; margin:auto; letter-spacing:.04em }
+#pvp-bars { margin:14px 0 8px; max-height:38dvh; overflow:auto; color:var(--ivory) }
+#pvp-bars div { display:grid; align-items:center; grid-template-columns:30% 1fr 3ch; gap:14px; padding:7px 12px; text-align:right }
+#pvp-bars bdi { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left }
+#pvp-bars span { height:7px; background:linear-gradient(90deg,currentColor var(--points),#ffffff14 var(--points)) }
+#pvp-bars div:not(.pvp-me) span { color:#8eb7b3 }
+.pvp-scrub { display:flex; align-items:center; gap:10px }
+#pvp .pvp-scrub button { font:28px/1 var(--roman); width:38px; height:36px }
+#pvp .pvp-scrub input { accent-color:var(--gold); cursor:pointer }
+#pvp .pvp-scrub input:focus-visible { outline:1px solid var(--gold); outline-offset:4px }
+#pvp-history output { display:block; margin-top:6px; overflow-wrap:anywhere }
 .pvp-again { display:flex; justify-content:center; gap:24px }
 #pvp .pvp-again button { width:180px; min-height:46px }
 #pvp .pvp-again #pvp-return { background-position:center 80% }
 #pvp-replay-status { color:var(--gold); min-height:1.3em; font-size:14px }
 
-/* Keep the + under the pointer when the 34 px selector and 8 px gap appear. */
-@media(orientation:landscape) and (min-height:640px) and (min-width:681px) {
-  #pvp-form:not(.pvp-invited):has(#pvp-difficulty:not([hidden])) { padding-top:66px }
-}
 @media(max-height:735px) {
   .pvp-totals:has(tbody tr:nth-child(5)) { padding-block:20px; gap:14px }
   .pvp-ranking:has(tbody tr:nth-child(5)) :is(th,td) { padding-block:6px }
+  #pvp-bars div { padding-block:4px }
 }
 @media(max-width:900px) {
   #pvp-form { margin-left:4vw }

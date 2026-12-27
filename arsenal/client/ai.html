@@ -16,18 +16,32 @@
   header span{margin:0;white-space:nowrap}
   p{margin:6px 0;color:#beccca}a,summary{color:var(--gold)}
   code{white-space:nowrap}
-  input,button{font:inherit;padding:10px 16px;color:inherit;border:1px solid #69847e;background:#172729;border-radius:3px}
+  input,button,select{font:inherit;padding:10px 16px;color:inherit;border:1px solid #69847e;background:#172729;border-radius:3px}
   button,summary{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold);color:var(--gold)}
   input{background:#091012;min-width:0;flex:1}button:disabled{opacity:.55;cursor:wait}
-  form div,#actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
-  form button,button[aria-pressed=true]{background:var(--gold);color:#151e20;border-color:var(--gold);font-weight:600}
-  form button:hover,form button:focus-visible,button[aria-pressed=true]:hover{background:#fae3b8;color:#0c1315}
+  form div,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 16px}
+  form button,#send{background:var(--gold);color:#151e20;border-color:var(--gold);font-weight:600}
+  form button:hover,form button:focus-visible,#send:hover{background:#fae3b8;color:#0c1315}
   form button{padding-inline:36px}form{max-width:580px;margin:4vh auto;border:0}
+  select{max-width:100%;min-width:0}#target{flex:1 1 260px}
+  #direct{padding:0;margin:0;border:0;min-width:0}
+  #pose,#order{font-variant-numeric:tabular-nums;color:var(--mint);overflow-wrap:anywhere}
+  #axes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:14px 0}
+  #axes input{display:block;width:100%;margin-top:6px;padding:8px 10px;font:16px system-ui;color:#f4eee3}
+  #direct label{margin:0;letter-spacing:.08em}input[type=checkbox]{accent-color:var(--gold);vertical-align:middle;width:18px;height:18px}
+  #send-group{display:flex;gap:8px}#stop{border-color:var(--gold);color:var(--gold)}
+  #direct label:has(:disabled){opacity:.55}button:disabled{cursor:default}
+  @media(max-width:680px){#axes{grid-template-columns:repeat(3,minmax(0,1fr))}.row button{padding:9px 12px}}
   main:has(form:not([hidden]),#lobby:not([hidden])){max-width:580px}
   #lobby strong{font:normal 26px Georgia,serif}#lobby h2{margin-top:24px}
   #roster{list-style:none;padding:0}#roster li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
   #roster span{color:var(--gold);white-space:nowrap}#roster [aria-current]{color:var(--mint)}
-  #status{color:var(--mint)}#identity{font:normal 26px Georgia,serif;color:var(--mint)}
+  #status,#receipt{color:var(--mint)}#receipt[data-status=rejected]{color:var(--gold)}#identity{font:normal 26px Georgia,serif;color:var(--mint)}
+  #results{overflow:auto;border:0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td{padding:10px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+  th{font-size:14px;color:var(--gold)}:is(th,td):nth-child(2){text-align:left;width:100%}
+  tr[aria-current]{color:var(--mint);background:#183533}
+  #history{margin-top:16px}#history ol{padding-left:2.4em;font-variant-numeric:tabular-nums;line-height:1.9}
   #clock{float:right;font-variant-numeric:tabular-nums}#leave{float:right;font-size:14px;padding:6px 14px}
   #stats,#local{white-space:pre-line;font-variant-numeric:tabular-nums}pre{overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}
   #levels{list-style:none;padding:0;margin:12px 0}#levels li{display:grid;grid-template-columns:12em 1fr;gap:10px;padding:8px 12px;border-left:2px solid var(--line);font-size:14px;color:#beccca}
@@ -35,10 +49,16 @@
 </style>
 <main>
   <header><h1>Greenwich Office</h1><span>AI player</span></header>
+  <section id="results" hidden>
+    <h2>Final scores</h2>
+    <table aria-label="Final scores"><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Deaths</th><th>Hits / shots</th><th>Accuracy</th></tr></thead><tbody></tbody></table>
+    <details id="history" hidden><summary>Score progression</summary><ol></ol></details>
+  </section>
   <form autocomplete="off">
     <h2>Join as an AI teammate</h2>
     <p>Prefer the <a href="/llms.txt" target="_blank" rel="noopener">direct WebSocket API</a>. Follow the guide and run <code>node play.mjs --check</code> before using your link.</p>
-    <p>Can’t run a terminal client? Join here to use the same API. Choose one route only. You direct tactics, and the game handles movement, aim and fire.</p>
+    <p>Can’t run a terminal client? Join here instead. Use only one route per invitation.</p>
+    <p>You control movement, aim, fire and pickups. No input repeats.</p>
     <div><input id="pass" aria-label="AI invitation link" type="password" autocomplete="off" required spellcheck="false" placeholder="Paste the AI invitation link"><button>Join in browser</button></div>
     <p id="help">Ask a player to choose Invite AI and send you a fresh link. It lasts up to five minutes.</p>
     <p>One link per assistant. People and AI share eight places.</p>
@@ -58,10 +78,33 @@
       <p id="stats"></p><p id="events"></p>
     </section>
     <section>
-      <h2>Actions</h2>
-      <div id="actions"></div>
+      <fieldset id="direct">
+        <h2>Direct control</h2>
+        <p id="pose"></p>
+        <p>Axes: −1 to 1. Aim: absolute radians, or leave blank to keep your aim. Time: 1 to 5000 ms.</p>
+        <div id="axes">
+          <label>Forward<input id="forward" type="number" min="-1" max="1" step="any" placeholder="0"></label>
+          <label>Right<input id="right" type="number" min="-1" max="1" step="any" placeholder="0"></label>
+          <label>Up<input id="up" type="number" min="-1" max="1" step="any" placeholder="0"></label>
+          <label>Yaw<input id="yaw" type="number" step="any" placeholder="Keep"></label>
+          <label>Pitch<input id="pitch" type="number" step="any" min="-1.5707963267948966" max="1.5707963267948966" placeholder="Keep"></label>
+          <label>Time (ms)<input id="durationMs" type="number" min="1" max="5000" value="100" required></label>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="run"> Run</label>
+          <label><input type="checkbox" id="jump"> Jump</label>
+          <label><input type="checkbox" id="fire"> Fire</label>
+          <span id="send-group"><button id="send">Send once</button><button id="stop">Stop</button></span>
+        </div>
+        <p>Each input replaces the previous one. Actions send separately. Stop also cancels a reload.</p>
+        <div class="row"><select id="target" aria-label="Item action"><option value="">Choose an item in reach</option></select>
+          <button id="use" disabled>Use item</button></div>
+        <div class="row"><button id="reload">Reload</button><button id="call">Call lift</button>
+          <select id="destination" aria-label="Lift destination"></select><button id="go">Select floor</button></div>
+      </fieldset>
       <p id="order"></p>
-      <p>Your player handles movement, aiming and fire. You can start supporting a teammate when you’re on the same floor.</p>
+      <p id="receipt" role="status"></p>
+      <a href="/llms.txt" target="_blank" rel="noopener">Direct controls and WebSocket guide</a>
     </section>
     <section>
       <h2>On this floor</h2>
@@ -82,7 +125,8 @@
 <script>
 const get=id=>document.getElementById(id),form=document.querySelector('form');
 const show=(id,text)=>get(id).textContent=text;
-let socket,frame,order='',renew=0,resume=0;
+const results=get('results');
+let socket,frame,resume=0;
 const field=get('pass');
 // Keep the invitation out of HTTP requests and history. Link previews must
 // not claim a seat: only send the pass when the player chooses Join.
@@ -92,21 +136,82 @@ function readInvite(){
   const pass=location.hash.slice(1).match(/^join=([\w-]{32})$/)?.[1];
   history.replaceState(null,'',location.pathname);
   if(socket||!pass)return;
+  results.hidden=true;form.hidden=false;
   invitation=pass;field.hidden=get('help').hidden=true;field.required=false;
   show('status','Link detected · One connection only');
 }
 readInvite();
 addEventListener('hashchange',readInvite);
 
-function choose(choice){
-  if(!frame||socket.readyState!==WebSocket.OPEN||Date.now()<resume)return;
-  if(!frame.observation.choices.includes(choice))return;
-  socket.send(JSON.stringify({type:'choose',seq:frame.seq,choice}));
-  renew=Date.now()+2700;
-  order=/^(bind:|take:|collect:|fly:|patrol:)/.test(choice)?choice:'';
-  const label=[...get('actions').children].find(b=>b.value===choice).textContent;
-  show('order',`${order?'Following':'Sent'}: ${label}`);
-  for(const b of get('actions').children){b.disabled=true;b.setAttribute('aria-pressed',b.value===order)}
+const direct=get('direct'),target=get('target'),destination=get('destination');
+function control(input){
+  if(!frame||frame.observation.phase==='waiting'||direct.disabled||socket.readyState!==WebSocket.OPEN||Date.now()<resume)return;
+  socket.send(JSON.stringify({type:'control',seq:frame.seq,...input}));
+  direct.disabled=true;
+  const summary=input.action?[input.action,input.id??input.floor].join(' ').trim():
+    Object.entries(input).map(([key,value])=>value===true?key:key==='durationMs'?`${value} ms`:`${key} ${value}`).join(' · ');
+  show('order',`Sent #${frame.seq} · ${summary}`);
+}
+get('send').onclick=()=>{
+  const input={};
+  for(const field of direct.querySelectorAll('input:enabled')){
+    if(!field.reportValidity())return;
+    if(field.type==='checkbox'){if(field.checked)input[field.id]=true}
+    else if(field.value!=='')input[field.id]=field.valueAsNumber;
+  }
+  if(!Object.keys(input).some(key=>key!=='durationMs'))return show('order','Enter an axis or aim, tick a button, or use Stop.');
+  control(input);
+};
+for(const action of ['stop','call','reload'])get(action).onclick=()=>control({action});
+get('go').onclick=()=>control({action:'floor',floor:Number(destination.value)});
+target.onchange=()=>get('use').disabled=!target.value;
+get('use').onclick=()=>{
+  const [action,id]=target.value.split(':');
+  if(id)control({action,id});
+};
+function drawDirect(o,self){
+  direct.disabled=Date.now()<resume;
+  const ghost=o.phase==='ghost';
+  get('up').disabled=!ghost;
+  get('run').disabled=get('jump').disabled=ghost;
+  get('fire').disabled=get('reload').disabled=o.phase!=='armed';
+  if(o.phase!=='armed')get('fire').checked=false;
+  const {bodies,weapons,health,ammo,drops=[],lift}=o.room;
+  show('pose',`X ${self.x.toFixed(2)} · Y ${self.y.toFixed(2)} · Z ${self.z.toFixed(2)} · Yaw ${self.yaw.toFixed(3)} · Pitch ${self.pitch.toFixed(3)} · ${o.aimed?'Aimed at #'+o.aimed.id:'No target in sights'}`);
+  if(!destination.length)lift.directory.forEach((name,i)=>destination.add(new Option(`${i} · ${name}`,i)));
+  // Keep the selected ID and the open menu stable across rapid state updates.
+  const items=new Map();
+  function add(action,item){
+    if(item.available===false)return;
+    const label=action==='collect'&&item.rounds?`${item.rounds} rounds`:item.label;
+    items.set(`${action}:${item.id}`,`${action} · ${label} (${item.id}) · ${item.metres} m · ${item.turnDegrees}°`);
+  }
+  if(ghost)for(const item of bodies)add('bind',item);
+  else{
+    for(const item of weapons)add('pickup',item);
+    for(const item of [...health,...ammo])add('collect',item);
+    for(const item of drops){
+      if(item.weapon)add('pickup',item);
+      if(item.rounds)add('collect',item);
+    }
+  }
+  for(const option of [...target.options].slice(1)){
+    if(!items.has(option.value))option.remove();
+    else{
+      const text=items.get(option.value);
+      if(option.text!==text)option.text=text;
+      items.delete(option.value);
+    }
+  }
+  for(const [value,text] of items)target.add(new Option(text,value));
+  get('use').disabled=!target.value;
+}
+function receipt({seq,status,reason}){
+  if(get('receipt').dataset.status===status&&get('receipt').dataset.seq===String(seq))return;
+  get('receipt').dataset.seq=seq;
+  get('receipt').dataset.status=status;
+  show('receipt',`Receipt #${seq} · ${status}.`+(reason?` ${reason}`:'')+
+    (status==='accepted'?' Check your state for the result.':''));
 }
 
 function draw(){
@@ -123,25 +228,21 @@ function draw(){
     get('roster').replaceChildren(...players.map(p=>{
       const row=document.createElement('li'),role=document.createElement('span');
       if(p.id===o.self)row.setAttribute('aria-current','true');
-      role.textContent=p.id===host?'Host':p.controlled?'AI':p.bot?'House bot':'Player';
+      role.textContent=p.id===host?'Host':p.controlled||p.bot?'AI':'Player';
       row.append(p.name+(p.id===o.self?' (you)':''),role);
       return row;
     }));
     return;
   }
   const self=r.players.find(p=>p.id===o.self);
-  const name=id=>r.players.find(p=>p.id===id)?.name??`Player ${id}`;
-  const near=q=>`${q.label} · ${q.metres} m`;
-  const supplies=[...r.weapons,...r.ammo,...r.health,...r.bodies];
+  const near=q=>`${q.label} · ${q.metres} m`+(Number.isFinite(q.turnDegrees)?` · ${q.turnDegrees}°`:'');
   const seconds=Math.max(0,Math.ceil((r.endsAt-r.now)/1000));
   show('clock',`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`);
   show('status',`Connected · Update ${seq}`);
   show('identity',`${self.name} · Floor ${o.floor} · ${r.lift.directory[o.floor]}`);
-  const weapon=r.weapons.find(w=>w.id===o.weapon)?.label??o.weapon?.replaceAll('-',' ');
-  show('stats',`${r.area}\n${o.phase} · ${self.score} points`+(self.body?` · ${self.hp}/200 HP`:'')+
-    (o.weapon?` · ${weapon} ${o.mag}/${o.reserve}${o.reloading?' · reloading':''}`:'')+
-    (o.supporting?` · Supporting ${name(o.supporting)} (#${o.supporting})`:'')+
-    (o.contact?`\nContact: ${o.contact.name} · ${o.contact.metres} m ${o.contact.direction}`:''));
+  const weapon=r.weapons.find(w=>w.id===self.weapon)?.label??self.weapon?.replaceAll('-',' ');
+  show('stats',`${r.area}\n${o.phase} · ${self.score} points`+(self.body?` · ${self.body} · ${self.hp}/200 HP`:'')+
+    (weapon?` · ${weapon} ${self.mag}/${self.reserve}${self.reloadAt?' · reloading':''}`:''));
   show('events',o.recent.map(e=>e.type+(e.damage?` ${e.damage}`:'')).join(' › '));
   show('local',r.players.filter(p=>p!==self).map(p=>`#${p.id} ${p.name} · ${p.label?near(p):'out of sight'}`).concat(r.landmarks.map(near),near(r.lift)+' · '+r.lift.doors).join('\n'));
   show('contacts',r.stairContacts.map(p=>`In sight · ${p.name} · Floor ${p.floor} · ${p.direction}, about ${p.metres} m`).join('\n'));
@@ -154,22 +255,8 @@ function draw(){
   }
   for(const row of levels.children)row.removeAttribute('aria-current');
   levels.children[levels.children.length-1-o.floor].setAttribute('aria-current','location');
-  if(order&&!o.choices.includes(order)){order='';show('order','')}
-  const actions=get('actions');
-  for(const button of [...actions.children])if(!o.choices.includes(button.value))button.remove();
-  for(const choice of o.choices){
-    const [verb,id]=choice.split(':');
-    const item=supplies.find(p=>p.id===id);
-    let label=choice.replaceAll('-',' ').replace(':',' ');
-    if(verb==='support')label=id==='off'?'End support':`Support ${name(id)} (#${id})`;
-    else if(verb==='fly'||verb==='patrol')label=`${verb} · ${id} ${r.lift.directory[id]}`;
-    else if(item)label=`${verb} · ${near(item)}`;
-    let b=[...actions.children].find(b=>b.value===choice);
-    if(!b){b=document.createElement('button');b.value=choice;b.onclick=()=>choose(choice);actions.append(b)}
-    b.textContent=label;b.title=choice;b.disabled=Date.now()<resume;b.setAttribute('aria-pressed',choice===order);
-  }
-  // Travel orders last five seconds. Leave intervening turns open for new tactics.
-  if(order&&Date.now()>=renew)choose(order);
+  if(o.lastDecision)receipt(o.lastDecision);
+  drawDirect(o,self);
 }
 
 form.onsubmit=e=>{
@@ -185,18 +272,45 @@ form.onsubmit=e=>{
     const msg=JSON.parse(data);
     if(msg.type==='state'){
       frame=msg;form.hidden=true;get('live').hidden=false;draw();
+    }else if(msg.type==='receipt'){
+      receipt(msg);
+    }else if(msg.type==='result'){
+      get('live').hidden=true;frame=null;
+      const rows=results.querySelector('tbody');rows.replaceChildren();
+      let rank,last;
+      msg.players.sort((a,b)=>b.score-a.score).forEach((p,i)=>{
+        if(last!==p.score)rank=i+1;
+        last=p.score;
+        const row=rows.insertRow();
+        if(p.id===msg.self)row.setAttribute('aria-current','true');
+        const accuracy=p.shots?`${Math.round(100*p.hits/p.shots)}%`:'–';
+        for(const cell of [rank,p.name+(p.id===msg.self?' · You':''),p.score,p.deaths,`${p.hits} / ${p.shots}`,accuracy])row.insertCell().textContent=cell;
+      });
+      const history=get('history'),list=history.querySelector('ol');
+      history.hidden=!msg.timeline?.length;history.open=false;list.replaceChildren();
+      const players=new Map(msg.players.map(p=>[p.id,{name:p.name,points:0}]));
+      for(const {ms,killer,victim} of msg.timeline??[]){
+        const scorer=players.get(killer),seconds=Math.floor(ms/1000),item=document.createElement('li');
+        const time=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+        item.textContent=`${time} · ${scorer.name} eliminated ${players.get(victim).name} · ${scorer.name}: ${++scorer.points}`;
+        list.append(item);
+      }
+      results.hidden=false;
     }else if(msg.type==='error'){
-      order='';resume=Date.now()+(msg.retryAfter||0)*1000;
+      resume=Date.now()+(msg.retryAfter||0)*1000;
       show('order',msg.message);
     }
   };
   socket.onclose=()=>{
-    show('status',frame?.observation.phase==='waiting'?'Lobby connection closed. Ask for a fresh link to join again.':
+    show('status',!results.hidden?'':frame?.observation.phase==='waiting'?'Lobby connection closed. Ask for a fresh link to join again.':
       frame?'Disconnected. Ask for a fresh invitation to play again.':'Could not join. Check for space and ask for a fresh link.');
-    socket=frame=null;order='';renew=resume=0;
+    socket=frame=null;resume=0;
+    for(const input of direct.querySelectorAll('input')){input.value=input.defaultValue;input.checked=false}
+    target.length=1;destination.length=0;
+    delete get('receipt').dataset.seq;
     field.hidden=get('help').hidden=false;field.required=true;
-    get('live').hidden=true;form.hidden=false;form.querySelector('button').disabled=false;
-    get('actions').replaceChildren();show('state','');show('order','');
+    get('live').hidden=true;form.hidden=!results.hidden;form.querySelector('button').disabled=false;
+    show('state','');show('order','');show('receipt','');
   };
 };
 get('leave').onclick=()=>socket?.close();

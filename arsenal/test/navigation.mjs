@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { steer } from '../server/navigation.mjs';
-import { addPlayer, connect, createMatch, deadlines, input, step } from '../server/match.mjs';
+import { addPlayer, connect, createMatch, deadlines, input } from '../server/match.mjs';
+import { simulate } from './fixtures/simulation.mjs';
 import { bindPosition, canTake, STANDS, move } from '../shared/world.mjs';
 import { WEAPONS } from '../shared/arms.mjs';
 
@@ -114,7 +115,7 @@ test('a bot pursues a moving player out the east door and around the back corner
       forward: runner.z > -16 ? .83 : 0, right: runner.z <= -16 && runner.x > -17 ? -.83 : 0,
       up: 0, yaw: 0, pitch: 0, run: false, jump: false, fire: false }, now);
     deadlines(match, now);
-    step(match, now);
+    simulate(match, now);
     if (bot.x >= 14 && bot.z > 20 && bot.z < 28) exited = true;
     if (exited && bot.z < -12 && bot.x < 0 && match.events.some(e => e.type === 'hit' && e.target === runner.id)) return;
     match.events.length = 0;
@@ -132,7 +133,7 @@ test('a bot outside returns through a door for a weapon or ammunition', () => {
     for (let tick = 1; tick <= 45 * 60 && !bot.mag; tick++) {
       const now = tick * 1000 / 60;
       deadlines(match, now);
-      step(match, now);
+      simulate(match, now);
     }
     assert.ok(bot.mag > 0 && Math.abs(bot.x) < 14, `return with ${weapon}: ${bot.x}, ${bot.z}`);
     if (weapon) assert.equal(bot.weapon, weapon);

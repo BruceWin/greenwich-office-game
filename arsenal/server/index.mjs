@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { authorizeBot, botInvites, controlBot, inviteAI, recordBot, releaseBot, releaseOrder, startBots } from './bot-api.mjs';
+import { authorizeBot, controlBot, inviteAI, recordBot, releaseBot, releaseOrder, startBots } from './bot-api.mjs';
 import { serve } from './http.mjs';
 import { initCombat } from './combat.mjs';
 import { STANDS } from '../shared/world.mjs';
@@ -24,7 +24,6 @@ const pendingClaims = new WeakSet();
 const approaches = new WeakMap();
 const retention = 24 * 60 * 60_000;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const botNames = ['Ada', 'Bruno', 'Cleo', 'Dev', 'Eve', 'Farah', 'Gus'];
 
 function newCode() {
   let code;
@@ -119,13 +118,12 @@ for (const file of readdirSync(dir)) {
     // Older checkpoints predate recoil; never clear a live recovery timer.
     p.recoil ??= 0;
     p.recoilAt ??= 0;
-    // Let deadlines check for vacancies before reconnecting displaced bots.
+    // A checkpoint can preserve a score, never a live AI connection.
     if (!p.online) continue;
-    if (p.assistant) {
+    if (p.bot) {
       disconnect(match, p, now, true);
       match.shots = match.shots.filter(shot => shot.owner !== p.id);
-    } else if (p.bot) connect(p);
-    else disconnect(match, p, now);
+    } else disconnect(match, p, now);
   }
   deadlines(match, now);
   save(match, now);
@@ -191,7 +189,7 @@ server.on('upgrade', (req, socket, head) => {
   const sameOrigin = published ? origin === `https://${host}`
     : origin === undefined || origin === `http://${host}`;
   if (req.url === '/assistant' && origin !== undefined && !sameOrigin) return deny();
-  const bot = controller && authorizeBot(req, matches);
+  const bot = controller && authorizeBot(req);
   if (!bot && (req.url !== '/ws' || !sameOrigin)) return deny();
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, limits, bot));
 });
@@ -228,8 +226,9 @@ wss.on('connection', (ws, limits, bot) => {
     // A replacement socket may have already resumed this character.
     if (!player || sockets.get(player) !== ws) return;
     sockets.delete(player);
-    releaseBot(player);
     const now = Date.now();
+    if (now >= match.endsAt) advanceDeadlines(match, now);
+    else releaseBot(player);
     disconnect(match, player, now, leave);
     if (leave) player.token = null;
     save(match, now);
@@ -246,8 +245,7 @@ wss.on('connection', (ws, limits, bot) => {
     const previous = sockets.get(player);
     sockets.set(player, ws);
     previous?.close(4001, 'Resumed elsewhere');
-    ws.send(JSON.stringify({ type: 'welcome', code: match.code, id: player.id, token: player.token,
-      botInvites: botInvites(match, player) }));
+    ws.send(JSON.stringify({ type: 'welcome', code: match.code, id: player.id, token: player.token }));
     ws.send(snapshot(match, now, [], ws.castSize));
     if (match.ended) rematchStatus(match);
   };
@@ -278,7 +276,7 @@ wss.on('connection', (ws, limits, bot) => {
         delete match.waiting;
         delete match.host;
         // Someone who left before the game has no score or rematch vote.
-        match.players = match.players.filter(p => p.online || p.releaseAt || (p.bot && !p.assistant));
+        match.players = match.players.filter(p => p.online || p.releaseAt);
         match.endsAt = now + match.minutes * 60_000;
         save(match, now);
         broadcast(match, now);
@@ -324,7 +322,8 @@ wss.on('connection', (ws, limits, bot) => {
                    (player.input.forward || player.input.right || player.input.up)) {
           // The predicted prompt can precede authoritative reach by a few ticks.
           // Never queue an occupied statue or a case that's still restocking.
-          const target = (bind ? match.bodies : match.weapons).find(item => item.id === msg.id);
+          const target = (bind ? match.bodies : match.weapons).find(item => item.id === msg.id)
+            ?? (pickup && match.drops.find(d => d.id === msg.id && d.weapon));
           if (target && target.level === player.level && !target.owner && !target.readyAt) {
             const queue = waiting ?? new Map();
             queue.set(player, { ws, body: player.body, msg, until: now + 75 });
@@ -341,12 +340,10 @@ wss.on('connection', (ws, limits, bot) => {
     if (msg.type !== 'resume' && !/^[\p{L}\p{M}\p{N} ._'’-]{1,20}$/u.test(name)) return error('Use a name of 1–20 letters or numbers');
     if (msg.type === 'create') {
       if (!Number.isInteger(msg.minutes) || msg.minutes < 1 || msg.minutes > 30) return error('Choose 1–30 minutes');
-      if (msg.bots !== undefined && (!Number.isInteger(msg.bots) || msg.bots < 0 || msg.bots > botNames.length)) return error('Choose 0–7 bots');
-      if (msg.bots && msg.difficulty !== undefined && !['easy', 'normal', 'hard'].includes(msg.difficulty)) return error('Choose Easy, Normal or Hard');
+      if (msg.bots !== undefined && msg.bots !== 0) return error('Use Invite AI instead');
       const problem = roomLimit(limits);
       if (problem) return error(problem);
       match = createMatch(newCode(), msg.minutes, now, msg.waiting === true);
-      if (msg.bots) match.difficulty = msg.difficulty ?? 'easy';
       matches.set(match.code, match);
     } else if (msg.type === 'join' || msg.type === 'resume') {
       match = typeof msg.code === 'string' && matches.get(msg.code.trim().toUpperCase());
@@ -371,9 +368,6 @@ wss.on('connection', (ws, limits, bot) => {
       match.shots = match.shots.filter(shot => shot.owner !== bot.id);
     }
     player = returning ?? addPlayer(match, name);
-    if (msg.type === 'create') {
-      for (const bot of botNames.slice(0, msg.bots ?? 0)) connect(addPlayer(match, `${bot} · Bot`, true));
-    }
     connect(player);
     save(match, now);
     // An open Greenwich tab still has the original three first-person rigs.

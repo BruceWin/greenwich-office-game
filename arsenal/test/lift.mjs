@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMatch, addPlayer, connect, disconnect, act, deadlines, step, snapshot } from '../server/match.mjs';
 import { cover, impactMaterial, inCabin } from '../shared/world.mjs';
+import { simulate } from './fixtures/simulation.mjs';
 
 function room() {
   const match = createMatch('CABINS', 5, 0);
@@ -18,13 +19,13 @@ function use(m, p, floor) {
   return act(m, p, { body: p.body, type: floor === undefined ? 'call' : 'floor', floor }, 0);
 }
 
-function ticks(m, n) {
+function ticks(m, n, advance = step) {
   for (let i = 0; i < n; i++) {
     m.tick = (m.tick ?? 0) + 1;
     const now = m.tick * 1000 / 60;
     deadlines(m, now);
     const previous = m.lift.at;
-    step(m, now);
+    advance(m, now);
     assert.ok(Math.abs(m.lift.at - previous) <= .013001, 'no floor skips');
     if (m.lift.to !== null) assert.equal(m.lift.open, 0);
     for (const p of m.players) if (inCabin(p)) {
@@ -105,7 +106,7 @@ test('a bot that overshot the hall clears the door beam and resumes walking', ()
   assert.ok(use(m, rider, 2));
   // A sprint during a catch-up tick can end just inside the open doorway.
   Object.assign(bot, { bot: true, x: -9, z: 15.32, vz: -3.5 });
-  ticks(m, 360);
+  ticks(m, 360, simulate);
   assert.equal(m.lift.at, 2);
   assert.equal(rider.level, 2);
   assert.equal(bot.level, 0);
