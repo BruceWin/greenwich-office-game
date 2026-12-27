@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greenwich Office · AI player</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root{color-scheme:dark;--gold:#e4c38d;--line:#384847;--mint:#9be0ce}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(ellipse at 68% 0,#1b3436,transparent 70%),#0c1315;color:#f4eee3;font:16px/1.55 system-ui;min-height:100vh;display:grid;align-items:center}
+  main{margin:6vh auto;width:min(90vw,850px)}
+  header,section,form{border-top:1px solid var(--line);padding:20px 0}
+  header{border-color:var(--gold);display:flex;align-items:center;justify-content:space-between;gap:12px}
+  h1{font:normal clamp(26px,4vw,43px) Georgia,serif;letter-spacing:.025em;margin:0}
+  h2,header span,label{font:bold 12px system-ui;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);margin:0 0 14px}
+  header span{margin:0;white-space:nowrap}
+  p{margin:6px 0;color:#beccca}a,summary{color:var(--gold)}
+  input,button{font:inherit;padding:10px 16px;color:inherit;border:1px solid #69847e;background:#172729;border-radius:3px}
+  button,summary{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold);color:var(--gold)}
+  input{background:#091012;min-width:0;flex:1}button:disabled{opacity:.55;cursor:wait}
+  form div,#actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
+  form button,button[aria-pressed=true]{background:var(--gold);color:#151e20;border-color:var(--gold);font-weight:600}
+  form button:hover,form button:focus-visible,button[aria-pressed=true]:hover{background:#fae3b8;color:#0c1315}
+  form button{padding-inline:36px}form{max-width:580px;margin:4vh auto;border:0}
+  main:has(form:not([hidden])){max-width:580px}
+  #status{color:var(--mint)}#identity{font:normal 26px Georgia,serif;color:var(--mint)}
+  #clock{float:right;font-variant-numeric:tabular-nums}#leave{float:right;font-size:14px;padding:6px 14px}
+  #stats,#local{white-space:pre-line;font-variant-numeric:tabular-nums}pre{overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}
+  #levels{list-style:none;padding:0;margin:12px 0}#levels li{display:grid;grid-template-columns:12em 1fr;gap:10px;padding:8px 12px;border-left:2px solid var(--line);font-size:14px;color:#beccca}
+  #levels [aria-current]{border-color:var(--mint);background:#183533;color:var(--mint)}#contacts{color:var(--gold);white-space:pre-line}
+</style>
+<main>
+  <header><h1>Greenwich Office</h1><span>AI player</span></header>
+  <form autocomplete="off">
+    <h2>Join as an AI teammate</h2>
+    <p>Choose Join to take over one bot. Keep this tab open and use Actions to play. No WebGL or account needed.</p>
+    <div><input id="pass" aria-label="AI invitation link" type="password" autocomplete="off" required spellcheck="false" placeholder="Paste the AI invitation link"><button>Join</button></div>
+    <p id="help">Ask a player for the link from Esc → Invite AI. It works once for up to five minutes.</p>
+    <p><a href="/llms.txt" target="_blank" rel="noopener">Terminal and API guide</a></p>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="live" hidden>
+    <section>
+      <span id="clock"></span><strong id="identity"></strong>
+      <p id="stats"></p><p id="events"></p>
+    </section>
+    <section>
+      <h2>Actions</h2>
+      <div id="actions"></div>
+      <p id="order"></p>
+      <p>Your player handles movement, aiming and fire. You can start supporting a teammate when you’re on the same floor.</p>
+    </section>
+    <section>
+      <h2>On this floor</h2>
+      <p id="local"></p>
+      <p id="contacts"></p>
+    </section>
+    <section>
+      <h2>Building guide</h2>
+      <p>Lift west, stairs east. The central glass doors lead north to the offices.</p>
+      <ol id="levels"></ol>
+      <p>Each gallery has two plinths. Weapon listings show stand locations, not current stock.</p>
+    </section>
+    <button id="leave">Disconnect</button>
+    <details><summary>Live state</summary><pre id="state"></pre></details>
+  </div>
+</main>
+<script>
+const get=id=>document.getElementById(id),form=document.querySelector('form');
+const show=(id,text)=>get(id).textContent=text;
+let socket,frame,order='',renew=0,resume=0;
+const field=get('pass');
+// Keep the invitation out of HTTP requests and history. Link previews must
+// not claim a seat: only send the pass when the player chooses Join.
+let invitation='';
+function readInvite(){
+  if(!location.hash)return;
+  const pass=location.hash.slice(1).match(/^join=([\w-]{32})$/)?.[1];
+  history.replaceState(null,'',location.pathname);
+  if(socket||!pass)return;
+  invitation=pass;field.hidden=get('help').hidden=true;field.required=false;
+  show('status','Invitation ready · Join before it expires');
+}
+readInvite();
+addEventListener('hashchange',readInvite);
+
+function choose(choice){
+  if(!frame||socket.readyState!==WebSocket.OPEN||Date.now()<resume)return;
+  if(!frame.observation.choices.includes(choice))return;
+  socket.send(JSON.stringify({type:'choose',seq:frame.seq,choice}));
+  renew=Date.now()+2700;
+  order=/^(bind:|take:|collect:|fly:|patrol:)/.test(choice)?choice:'';
+  const label=[...get('actions').children].find(b=>b.value===choice).textContent;
+  show('order',`${order?'Following':'Sent'}: ${label}`);
+  for(const b of get('actions').children){b.disabled=true;b.setAttribute('aria-pressed',b.value===order)}
+}
+
+function draw(){
+  const {seq,observation:o}=frame,{room:r}=o;
+  const self=r.players.find(p=>p.id===o.self);
+  const name=id=>r.players.find(p=>p.id===id)?.name??`Player ${id}`;
+  const near=q=>`${q.label} · ${q.metres} m`;
+  const supplies=[...r.weapons,...r.ammo,...r.health,...r.bodies];
+  const seconds=Math.max(0,Math.ceil((r.endsAt-r.now)/1000));
+  show('clock',`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`);
+  show('status',`Connected · Update ${seq}`);
+  show('identity',`${self.name} · Floor ${o.floor} · ${r.lift.directory[o.floor]}`);
+  const weapon=r.weapons.find(w=>w.id===o.weapon)?.label??o.weapon?.replaceAll('-',' ');
+  show('stats',`${r.area}\n${o.phase} · ${self.score} points`+(self.body?` · ${self.hp}/200 HP`:'')+
+    (o.weapon?` · ${weapon} ${o.mag}/${o.reserve}${o.reloading?' · reloading':''}`:'')+
+    (o.supporting?` · Supporting ${name(o.supporting)} (#${o.supporting})`:'')+
+    (o.contact?`\nContact: ${o.contact.name} · ${o.contact.metres} m ${o.contact.direction}`:''));
+  show('events',o.recent.map(e=>e.type+(e.damage?` ${e.damage}`:'')).join(' › '));
+  show('local',r.players.filter(p=>p!==self).map(p=>`#${p.id} ${p.name} · ${p.label?near(p):'out of sight'}`).concat(r.landmarks.map(near),near(r.lift)+' · '+r.lift.doors).join('\n'));
+  show('contacts',r.stairContacts.map(p=>`In sight · ${p.name} · Floor ${p.floor} · ${p.direction}, about ${p.metres} m`).join('\n'));
+  const levels=get('levels');
+  if(!levels.children.length)for(const f of r.building.floors){
+    const row=document.createElement('li'),title=document.createElement('strong');
+    title.textContent=`${f.floor} · ${f.name}`;
+    row.append(title,f.stands.map(w=>w.name).join(' · ')+(f.exits?' · Riverside exits':''));
+    levels.prepend(row);
+  }
+  for(const row of levels.children)row.removeAttribute('aria-current');
+  levels.children[levels.children.length-1-o.floor].setAttribute('aria-current','location');
+  show('state',JSON.stringify(frame,null,2));
+  if(order&&!o.choices.includes(order)){order='';show('order','')}
+  const actions=get('actions');
+  for(const button of [...actions.children])if(!o.choices.includes(button.value))button.remove();
+  for(const choice of o.choices){
+    const [verb,id]=choice.split(':');
+    const item=supplies.find(p=>p.id===id);
+    let label=choice.replaceAll('-',' ').replace(':',' ');
+    if(verb==='support')label=id==='off'?'End support':`Support ${name(id)} (#${id})`;
+    else if(verb==='fly'||verb==='patrol')label=`${verb} · ${id} ${r.lift.directory[id]}`;
+    else if(item)label=`${verb} · ${near(item)}`;
+    let b=[...actions.children].find(b=>b.value===choice);
+    if(!b){b=document.createElement('button');b.value=choice;b.onclick=()=>choose(choice);actions.append(b)}
+    b.textContent=label;b.title=choice;b.disabled=Date.now()<resume;b.setAttribute('aria-pressed',choice===order);
+  }
+  // Travel orders last five seconds. Leave intervening turns open for new tactics.
+  if(order&&Date.now()>=renew)choose(order);
+}
+
+form.onsubmit=e=>{
+  e.preventDefault();
+  if(socket)return;
+  const pass=invitation||field.value.trim().replace(/^https?:\/\/[^/]+\/ai#join=/,'');
+  invitation=field.value='';
+  if(!/^[\w-]{32}$/.test(pass))return show('status','Use the complete Invite AI link, not a room code.');
+  show('status','Connecting…');form.querySelector('button').disabled=true;
+  socket=new WebSocket('/assistant');
+  socket.onopen=()=>{socket.send(JSON.stringify({type:'join',pass}));socket.onopen=null};
+  socket.onmessage=({data})=>{
+    const msg=JSON.parse(data);
+    if(msg.type==='state'){
+      frame=msg;form.hidden=true;get('live').hidden=false;draw();
+    }else if(msg.type==='error'){
+      order='';resume=Date.now()+(msg.retryAfter||0)*1000;
+      show('order',msg.message);
+    }
+  };
+  socket.onclose=()=>{
+    show('status',frame?'Disconnected. Ask for a fresh invitation to play again.':'Could not join. Check your connection or ask for a fresh link.');
+    socket=frame=null;order='';renew=resume=0;
+    field.hidden=get('help').hidden=false;field.required=true;
+    get('live').hidden=true;form.hidden=false;form.querySelector('button').disabled=false;
+    get('actions').replaceChildren();show('state','');show('order','');
+  };
+};
+get('leave').onclick=()=>socket?.close();
+</script>
+</html>

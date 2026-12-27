@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.gz binary
+arsenal/base/index.html binary
+arsenal/base/sound.mjs binary
+arsenal/base/three.min.js binary
