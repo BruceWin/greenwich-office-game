@@ -223,7 +223,7 @@ function quayBlocked(x,z,radius=.52){
 // Snapshot architecture after all instance batches have been flushed. The
 // occupied suite stays local; only visible neighbors get a temporary offset.
 let quayViews;
-function renderSoloOffice(){
+function renderSoloOffice(dt){
   if(!quayViews){
     const shell=new T.Group();
     const entrance=entry.children.filter(child=>!suites.some(s=>s.sign===child));
@@ -237,6 +237,7 @@ function renderSoloOffice(){
       const copy=part.clone();copy.visible=true;shell.add(copy);
     }
     for(const part of [cornices,upperBays,quayDoors])part.traverse(m=>m.castShadow=false);
+    workstation.computeBoundingBox();
     const elevations=suites.map((suite,index)=>{
       const hall=index?shell.clone():shell;
       const bays=index===0?quayDoors:index===1?upperBays:upperBays.clone();
@@ -245,10 +246,18 @@ function renderSoloOffice(){
       suite.area.traverse(mesh=>{
         if(mesh.isInstancedMesh&&(mesh.layers.isEnabled(1)||mesh.layers.isEnabled(2)))distant.push(mesh);
       });
-      return {index,hall,bays,suite,distant,signHeight:suite.sign.position.y};
+      // Only compact fixed workstation bodies. Chairs, screens and the
+      // simplified desk shadows are independent of this instance order.
+      const batch=distant.find(mesh=>mesh.geometry===workstation);
+      batch?.computeBoundingSphere(); // Keep bounds for the full set.
+      const desks=Array.from({length:batch?.count??0},(_,i)=>{
+        const matrix=new T.Matrix4();batch.getMatrixAt(i,matrix);
+        return {matrix,box:workstation.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.002)};
+      });
+      return {index,hall,bays,suite,distant,signHeight:suite.sign.position.y,batch,desks,slots:desks.slice()};
     });
     const active=[];
-    quayViews={elevations,active,frustum:new T.Frustum(),projection:new T.Matrix4(),
+    quayViews={elevations,active,bounds:new T.Box3(),frustum:new T.Frustum(),projection:new T.Matrix4(),
       openings:[-.4,storey].map(y=>new T.Box3(new T.Vector3(8,y,12),new T.Vector3(13,y,stairStart)))};
     // Adjoining rooms must not cast several storeys of desk shadows into
     // the local suite. Restore them before the main colour pass continues.
@@ -286,7 +295,24 @@ function renderSoloOffice(){
     suite.area.position.y=hall.position.y;suite.sign.position.y=signHeight+hall.position.y;
     if(outside)for(const mesh of distant)mesh.layers.set(mesh.layers.isEnabled(1)?2:1);
   }
-  try{renderer.render(scene,camera)}finally{
+  try{
+    for(const {suite,batch,desks,slots} of elevations){
+      if(!batch||!suite.area.visible||!camera.layers.test(batch.layers))continue;
+      let count=0,changed=false;
+      for(const desk of desks){
+        if(!frustum.intersectsBox(quayViews.bounds.copy(desk.box).translate(suite.area.position)))continue;
+        // Fixed desks keep their matrices even in slots beyond the draw count.
+        if(slots[count]!==desk){
+          slots[count]=desk;batch.setMatrixAt(count,desk.matrix);changed=true;
+        }
+        count++;
+      }
+      batch.count=count;
+      if(changed)batch.instanceMatrix.needsUpdate=true;
+    }
+    visitors.update(dt);
+    renderer.render(scene,camera);
+  }finally{
     for(const {hall,bays,suite,distant,signHeight} of active){
       if(outside)for(const mesh of distant)mesh.layers.set(mesh.layers.isEnabled(1)?2:1);
       hall.visible=bays.visible=suite.area.visible=suite.sign.visible=false;

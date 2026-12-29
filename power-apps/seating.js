@@ -176,6 +176,7 @@ const seating=(()=>{
     moveChair(seat,x,z);seat.occupied=occupied;return true;
   }
   function nearby(){
+    if(hotel.active)return null;
     const approaching=arriving&&(arriving.exit!==null||arriving.time<.99);
     if(active||!joints[0]||jumps||player.position.y!==0||flight!==null||lift.riding||insideLift()||overview||inspection||pressing||turning||approaching)return null;
     let found=null,best=1.35**2;

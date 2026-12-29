@@ -23,11 +23,15 @@ const desktop = (() => {
   }
 
   function render(focusKey) {
+    desktopStill = false;
     const appearance = tab === 'appearance';
-    const list = appearance ? wardrobe.list : challenges.list;
+    const atHotel = hotel.active;
+    const location = atHotel ? 'Hotel Aurelia' : 'Greenwich Office';
+    const destination = atHotel ? 'Greenwich Office' : 'Hotel Aurelia';
+    const list = appearance ? wardrobe.list : atHotel ? [] : challenges.list;
     root.innerHTML = `
       <div class="maker-browser" aria-hidden="true"><span class="maker-browser-dots">● ● ●</span><span class="maker-browser-tab"><span class="maker-mark small"></span> Power Apps</span><span class="maker-address">▣ &nbsp; make.powerapps.com <span>LOCAL SIMULATION</span></span></div>
-      <header class="maker-topbar"><span class="maker-waffle" aria-hidden="true">⠿</span><span class="maker-brand"><span class="maker-mark"></span>Power Apps</span><span class="maker-environment"><small>Environment</small>Greenwich Office <span aria-hidden="true">⌄</span></span><span class="maker-avatar" title="Local player">GO</span></header>
+      <header class="maker-topbar"><span class="maker-waffle" aria-hidden="true">⠿</span><span class="maker-brand"><span class="maker-mark"></span>Power Apps</span><span class="maker-environment"><small>Environment</small>${location} <span aria-hidden="true">⌄</span></span><span class="maker-avatar" title="Local player">${atHotel ? 'HA' : 'GO'}</span></header>
       <div class="maker-workspace">
         <nav class="maker-nav" aria-label="Maker portal">
           <div class="maker-nav-title">WORKSPACE</div>
@@ -35,23 +39,24 @@ const desktop = (() => {
           <button type="button" data-action="appearance" aria-label="Appearance" aria-current="${appearance ? 'page' : 'false'}">${icon('person')}<span>Appearance</span></button>
           <div class="maker-nav-rule"></div>
           <div class="maker-nav-caption">THIS COMPUTER</div>
-          <div class="maker-machine"><span class="maker-online"></span><span>Dell workstation<small>Connected to the office</small></span></div>
+          <div class="maker-machine"><span class="maker-online"></span><span>Dell workstation<small>${atHotel ? 'Hotel reception' : 'Connected to the office'}</small></span></div>
           <div class="maker-nav-bottom"><button type="button" data-action="leave" aria-label="Leave computer">${icon('leave')}<span>Leave computer</span><kbd>Esc</kbd></button></div>
         </nav>
         <main class="maker-main" id="maker-main">
-          <div class="maker-breadcrumb">Greenwich Office <span>/</span> ${appearance ? 'Appearance' : 'Maker home'}</div>
-          <div class="maker-heading"><div><h1 id="maker-title">${appearance ? 'Appearance' : 'Your apps'}</h1><p>${appearance ? 'Choose a look or customise your current colours.' : 'Play a challenge in Greenwich Office.'}</p></div><span class="maker-local-badge"><span class="maker-online"></span>Local workspace</span></div>
+          <div class="maker-breadcrumb">${location} <span>/</span> ${appearance ? 'Appearance' : atHotel ? 'Reception' : 'Maker home'}</div>
+          <div class="maker-heading"><div><h1 id="maker-title">${appearance ? 'Appearance' : atHotel ? 'Welcome to Aurelia' : 'Your apps'}</h1><p>${appearance ? 'Choose a look or customise your current colours.' : atHotel ? 'Stay a little longer, or head back together.' : 'Play a challenge in Greenwich Office.'}</p></div><span class="maker-local-badge"><span class="maker-online"></span>Local workspace</span></div>
+          <section class="maker-destination" aria-labelledby="maker-destination-title"><div class="maker-destination-seal" aria-hidden="true">${atHotel ? 'GO' : 'A'}</div><div class="maker-destination-copy"><span class="maker-destination-eyebrow">${atHotel ? 'BACK TO YOUR WORKSPACE' : 'A CHANGE OF SCENE'}</span><h2 id="maker-destination-title">${destination}</h2><p>${atHotel ? 'Return everyone to Greenwich Office.' : 'Take everyone to a grand island retreat.'}</p><span class="maker-destination-note">Everyone moves together when you select travel.</span></div><button type="button" data-action="travel" aria-label="${atHotel ? 'Return' : 'Travel'} to ${destination} with everyone">${atHotel ? 'Return everyone' : 'Travel with everyone'}${icon('arrow')}</button></section>
           ${appearance ? `<section class="maker-paint" aria-label="Customise your current look"><div><strong>Your colours</strong><small>Current look</small></div>${Object.entries(wardrobe.colors).map(([channel, value]) => `<label><input type="color" value="${escape(value)}" data-channel="${escape(channel)}" data-action="paint-${escape(channel)}" aria-label="${escape(channel)} colour"><span>${escape(channel)}</span></label>`).join('')}<button type="button" data-action="reset-paint">Reset colours</button></section>` : ''}
-          <section class="maker-library" aria-labelledby="maker-library-title"><div class="maker-section-heading"><h2 id="maker-library-title">${appearance ? 'Office collection' : 'Ready to play'} <span>${list.length}</span></h2><span>${appearance ? 'Saved on this device' : 'World activities'}</span></div>
+          ${appearance || !atHotel ? `<section class="maker-library" aria-labelledby="maker-library-title"><div class="maker-section-heading"><h2 id="maker-library-title">${appearance ? 'Office collection' : 'Ready to play'} <span>${list.length}</span></h2><span>${appearance ? 'Saved on this device' : 'World activities'}</span></div>
           ${!appearance && challenges.active ? `<div class="maker-running" role="status"><span class="maker-online"></span><div><strong>You have a challenge in progress</strong><small>Leave the computer to continue, or stop it here.</small></div><button type="button" data-action="stop">${icon('stop')}Stop challenge</button></div>` : ''}
           <div class="maker-cards ${appearance ? 'maker-outfits' : ''}">${list.map((item, i) => {
             const selected = appearance && wardrobe.current === item.id;
             return `<article class="maker-card"><div class="maker-card-art maker-palette-${i % 4}" aria-hidden="true">${appearance ? `<div class="maker-character"><span></span><i></i><b></b></div><div class="maker-outfit-ring"></div>` : `<div class="maker-app-icon">${icon(i % 2 ? 'apps' : 'play')}</div><div class="maker-card-grid"></div>`}<span class="maker-card-kind">${appearance ? 'CHARACTER' : 'CANVAS APP'}</span>${selected ? `<span class="maker-selected">${icon('check')}Current look</span>` : ''}</div><div class="maker-card-body"><h3>${escape(item.name)}</h3><p>${escape(item.description)}</p><div class="maker-card-footer"><span>${appearance ? 'Office collection' : 'Greenwich Office'}</span><button type="button" data-action="${appearance ? 'apply' : 'launch'}" data-index="${i}" ${selected ? 'disabled' : ''} aria-label="${escape((appearance ? 'Wear ' : 'Play ') + item.name)}">${selected ? 'Wearing' : appearance ? 'Wear look' : 'Play'}${icon(selected ? 'check' : 'arrow')}</button></div></div></article>`;
-          }).join('')}</div>${list.length ? '' : '<p class="maker-empty">Your workspace is getting ready. Come back soon.</p>'}</section>
-          <footer class="maker-content-footer"><span><span class="maker-mark small"></span> Power Apps · Greenwich Office</span><span>Simulated portal · No cloud connection</span></footer>
+          }).join('')}</div>${list.length ? '' : '<p class="maker-empty">Your workspace is getting ready. Come back soon.</p>'}</section>` : ''}
+          <footer class="maker-content-footer"><span><span class="maker-mark small"></span> Power Apps · ${location}</span><span>Simulated portal · No cloud connection</span></footer>
         </main>
       </div>
-      <footer class="maker-desktop-footer"><span><strong>DELL</strong><span class="maker-online"></span> GREENWICH OFFICE</span><span><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>Enter</kbd> select <kbd>Esc</kbd> leave</span></footer>
+      <footer class="maker-desktop-footer"><span><strong>DELL</strong><span class="maker-online"></span> ${location.toUpperCase()}</span><span><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>Enter</kbd> select <kbd>Esc</kbd> leave</span></footer>
       <div class="maker-announcement" role="status" aria-live="polite">${escape(message)}</div>`;
     if (appearance) {
       root.querySelectorAll('.maker-card').forEach((card, index) => {
@@ -74,6 +79,11 @@ const desktop = (() => {
     message = '';
     try {
       if (action === 'leave') return close();
+      if (action === 'travel') {
+        close();
+        hotel.travel();
+        return;
+      }
       if (action === 'apps' || action === 'appearance') {
         tab = action;
         render(action);
@@ -180,6 +190,7 @@ const desktop = (() => {
   }
 
   return {
+    close,
     open(origin) {
       if (!root) mount();
       if (root.hidden) previousFocus = document.activeElement;
@@ -194,7 +205,7 @@ const desktop = (() => {
 
 // Same portal anatomy as the interactive screen, sized for a Dell's canvas.
 // Deliberately independent of challenge/wardrobe initialization order.
-function drawMakerPortal(ctx, width, height) {
+function drawMakerPortal(ctx, width, height, atHotel = false) {
   ctx.save();
   ctx.scale(width / 1024, height / 576);
   const rect = (colour, x, y, w, h) => { ctx.fillStyle = colour; ctx.fillRect(x, y, w, h); };
@@ -212,7 +223,7 @@ function drawMakerPortal(ctx, width, height) {
   text('⠿', 16, 62, 30, '#fff');
   text('Power Apps', 58, 59, 20, '#fff', true);
   text('Environment', 814, 47, 10, '#ead9ed');
-  text('Greenwich Office', 814, 64, 14, '#fff', true);
+  text(atHotel ? 'Hotel Aurelia' : 'Greenwich Office', 814, 64, 14, '#fff', true);
   rect('#fff', 0, 76, 180, 478);
   text('WORKSPACE', 20, 110, 10, '#777', true);
   rect('#f4e8f5', 8, 126, 164, 40);
@@ -223,24 +234,21 @@ function drawMakerPortal(ctx, width, height) {
   rect('#2c8b61', 22, 276, 6, 6);
   text('Dell workstation', 36, 284, 12);
   text('Leave computer    Esc', 24, 526, 12);
-  text('Greenwich Office  /  Maker home', 210, 106, 11, '#777');
-  text('Let’s make something happen.', 210, 146, 27, '#252337', true);
-  text('Take a break from the everyday. Pick an app and jump in.', 210, 172, 13, '#666');
-  rect('#eee5f8', 210, 194, 784, 182);
-  text('MADE FOR A MOMENT LIKE THIS', 234, 221, 10, '#742774', true);
-  text('Small apps. Great escapes.', 234, 259, 25, '#35234e', true);
-  text('Your next challenge is one click away.', 234, 287, 13, '#665176');
-  rect('#742774', 234, 310, 142, 36);
-  text('Explore your apps  →', 247, 333, 12, '#fff', true);
-  rect('#c6abe6', 754, 225, 156, 114);
-  rect('#fff', 736, 214, 156, 114);
-  rect('#eadff7', 736, 214, 156, 22);
-  rect('#9753bc', 753, 250, 42, 42);
-  rect('#d9c9e9', 807, 253, 64, 7);
-  rect('#e6dcef', 807, 270, 48, 7);
-  rect('#eadff7', 753, 305, 120, 8);
-  text('Your apps', 210, 410, 18, '#323130', true);
-  ['Aisle slalom', 'Parcel relay', 'Signal sweep'].forEach((label, index) => {
+  text(atHotel ? 'Hotel Aurelia  /  Reception' : 'Greenwich Office  /  Maker home', 210, 106, 11, '#777');
+  text(atHotel ? 'Welcome to Aurelia' : 'Your apps', 210, 146, 27, '#252337', true);
+  text(atHotel ? 'Stay a little longer, or head back together.' : 'Play a challenge or take everyone somewhere new.', 210, 172, 13, '#666');
+  rect('#15494c', 210, 194, 784, 182);
+  text(atHotel ? 'BACK TO YOUR WORKSPACE' : 'A CHANGE OF SCENE', 234, 221, 10, '#dfca98', true);
+  text(atHotel ? 'Greenwich Office' : 'Hotel Aurelia', 234, 259, 28, '#fff6e2', true);
+  text('Everyone moves together when you select travel.', 234, 287, 13, '#e2eeea');
+  rect('#f0ddac', 234, 310, 190, 36);
+  text(atHotel ? 'Return everyone  →' : 'Travel with everyone  →', 247, 333, 12, '#173e3e', true);
+  ctx.strokeStyle = '#cbb57a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(805, 231, 82, 104);
+  text(atHotel ? 'GO' : 'A', atHotel ? 821 : 833, 297, 36, '#dfca98');
+  if (!atHotel) text('Ready to play', 210, 410, 18, '#323130', true);
+  (atHotel ? [] : ['Aisle slalom', 'Parcel relay', 'Signal sweep']).forEach((label, index) => {
     const x = 210 + index * 265;
     rect('#fff', x, 426, 254, 109);
     rect(['#e1d5f2', '#d5e9e7', '#dce5f4'][index], x, 426, 254, 52);
@@ -252,7 +260,7 @@ function drawMakerPortal(ctx, width, height) {
     text('Play →', x + 197, 522, 11, '#742774', true);
   });
   rect('#252737', 0, 554, 1024, 22);
-  text('DELL   ●   GREENWICH OFFICE', 15, 569, 10, '#e1e2e9');
+  text(atHotel ? 'DELL   ●   HOTEL AURELIA' : 'DELL   ●   GREENWICH OFFICE', 15, 569, 10, '#e1e2e9');
   text('LOCAL WORKSPACE', 900, 569, 9, '#c5b5d7');
   ctx.restore();
 }

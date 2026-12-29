@@ -227,6 +227,7 @@ function movementCue(action,gain){
   cue(actor+action,gain*(mix[action]??1)*(geometry===bryce?.8:1));
 }
 function movementSurface({x,z}){
+  if(hotel.active)return flight!==null?'stairs':z< -18?'rug':'marble';
   const y=player.position.y;
   if(y>0){
     // Only the known wooden support tops, not every chair, plant or monitor.
@@ -577,7 +578,7 @@ function aimDesk(desk){
 }
 
 function nearbyDesk(){
-  if(state!=='playing'||overview||jumps||player.position.y>0||inspection||seating.active&&!seating.ready)return null;
+  if(hotel.active||state!=='playing'||overview||jumps||player.position.y>0||inspection||seating.active&&!seating.ready)return null;
   let nearest=null,reach=2.15;
   for(const desk of desks){
     // Use the whole workstation from its aisle, not just the tower switch.
@@ -588,10 +589,11 @@ function nearbyDesk(){
   }
   return nearest;
 }
-function wakeDesk(desk){
+function wakeDesk(desk,audible=true){
+  if(desk.awake)return;
   desk.awake=true;
   setDeskGlow(desk,1);
-  cue('desk/power');cue('desk/wake',.73);
+  if(audible){cue('desk/power');cue('desk/wake',.73)}
 }
 function leaveComputer(){
   show('playing');
@@ -632,6 +634,8 @@ function queueEncounter(source){
 }
 function toggleRelay(enabled){
   relayEnabled=enabled;
+  $('relay-toggle').textContent=enabled?'Relay encounter on':'Relay encounter off';
+  $('relay-toggle').setAttribute('aria-pressed',enabled);
   if(!enabled){encounter=null;if(relayLook)relayLook.cancelled=true}
 }
 function releaseTurn(){
@@ -690,7 +694,7 @@ function build(){
   for(const obj of scene.children)if(obj.isLight)obj.layers.enable(3);
   $('relay-toggle').onclick=()=>toggleRelay(!relayEnabled);
   $('switch-character').onclick=()=>{switchCharacter();show('playing')};
-  $('resume').onclick=()=>show('playing');$('restart').onclick=enterOffice;
+  $('resume').onclick=()=>show('playing');$('restart').onclick=()=>enterOffice();
   $('seat').onclick=()=>{if(state==='playing')_stepPressed.add('KeyR')};
   $('pause').onclick=()=>show('paused');
   $('plan').onclick=()=>{mode(!overview,false);show('playing')};
@@ -756,7 +760,7 @@ function build(){
       inspection.tilt=clamp(inspection.tilt+(e.clientY-drag.clientY)*.004,-.23,.28);
       drag=e;return;
     }
-    yaw-=(e.clientX-drag.clientX)*.007;pitch=clamp(pitch+.004*(e.clientY-drag.clientY),.035,.9);drag=e};
+    yaw-=(e.clientX-drag.clientX)*.007;pitch=clamp(pitch+.004*(e.clientY-drag.clientY),hotel.active?-1.45:.035,.9);drag=e};
   surface.onpointerup=e=>{
     if(tap&&e.button===0&&drag?.pointerId===e.pointerId&&state==='playing'&&!seating.active&&hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)<=6)inspectCase(e);
   };
@@ -801,7 +805,7 @@ function update(dt){
   if(insideLift()){
     for(let n=0;n<4;n++)if(_stepPressed.has('Digit'+n)||_stepPressed.has('Numpad'+n)||n===0&&_stepPressed.has('KeyG'))chooseFloor(n);
   }
-  updateDoors(dt);
+  if(!hotel.active)updateDoors(dt);
   if(lift.riding){gait=damp(gait,0,15,dt);runLean=damp(runLean,0,10,dt);return}
   if(wasPressed('plan'))mode(!overview,false);
   if(wasPressed('zoom'))mode(false,!closeUp);
@@ -822,7 +826,8 @@ function update(dt){
   const moving=hypot(x,z)>.08;
   const sprint=moving&&(isHeld('fast')||stick.lengthSq()>.81);
   const p=player.position,bx=p.x,bz=p.z;
-  if(wasPressed('jump')&&!overview&&jumps<2&&flight===null&&(Math.abs(p.x)>14||Math.abs(p.z-12)>.5)&&!(Math.abs(p.x+9)<2.52&&p.z>12&&p.z<15.5)){
+  const canJump=hotel.active||((Math.abs(p.x)>14||Math.abs(p.z-12)>.5)&&!(Math.abs(p.x+9)<2.52&&p.z>12&&p.z<15.5));
+  if(wasPressed('jump')&&!overview&&jumps<2&&flight===null&&canJump){
     releaseTurn();arriving=bracing=attention=relayLook=null;
     if(pressing)pressing.aborted=true;
     if(!jumps){
@@ -1034,7 +1039,7 @@ function update(dt){
     }
     if(p.weight===0&&(!p.pending||p.cancelled))relayLook=null;
   }
-  for(const desk of desks)setDeskGlow(desk,damp(desk.glow,desk.awake||encounter?.stage==='lit'&&encounter.desk===desk?1:0,9,dt));
+  if(!hotel.active)for(const desk of desks)setDeskGlow(desk,damp(desk.glow,desk.awake||encounter?.stage==='lit'&&encounter.desk===desk?1:0,9,dt));
   footfalls(moving&&d>.0001,dt);
   wasMoving=moving;
   elapsed+=dt;
@@ -1326,17 +1331,15 @@ function draw(dt=0){
     if(!fpsStart)fpsStart=now;
     else framesShown++;
     if(now-fpsStart>=500){
-      $('fps').textContent=Math.round(1000*framesShown/(now-fpsStart))+' FPS';
+      setText($('fps'),Math.round(1000*framesShown/(now-fpsStart))+' FPS');
       fpsStart=now;framesShown=0;
     }
   }
-  $('panel').hidden=state!=='playing';$('tip').hidden=elapsed>8||overview||innerWidth<900||lift.riding;
-  $('seat').hidden=!seating.ready&&!seating.nearby();
-  $('seat').textContent=seating.active?'R · Stand':'R · Sit';
-  $('turn-controls').hidden=overview||lift.riding;
-  $('audio').textContent=_muted?'Sound off':'Sound on';
-  $('relay-toggle').textContent=relayEnabled?'Relay encounter on':'Relay encounter off';
-  $('relay-toggle').setAttribute('aria-pressed',relayEnabled);
+  setHidden($('tip'),hotel.active||elapsed>8||overview||innerWidth<900||lift.riding);
+  setHidden($('seat'),!seating.ready&&!seating.nearby());
+  setText($('seat'),seating.active?'R · Stand':'R · Sit');
+  setHidden($('turn-controls'),overview||lift.riding);
+  setText($('audio'),_muted?'Sound off':'Sound on');
   const {x,z}=player.position;
   pose();
   const age=elapsed-strideStart;
@@ -1356,7 +1359,7 @@ function draw(dt=0){
   }
   // Capture the uncorrected stride; apply the current tread only once.
   for(const id of strideParts)lastStride[id].copy(joints[id].matrix);
-  fitSill();
+  if(!hotel.active)fitSill();
   // Home's rigid sock extends beyond the patrol's toe hinge. Unroll only
   // the rendered foot so desk pins, turns and footfall timing stay intact.
   if(geometry===bryce&&!turning&&(!turnBlend||arriving)&&flight===null){
@@ -1401,12 +1404,16 @@ function draw(dt=0){
       if(arc*room)bowArm(arm,side*arc*room);
     }
   }
-  seating.pose();nestHipPlates();fitField();wardrobe.sync();
+  seating.pose();
   marker.position.set(x,4.85,z);
   if(inspection&&state!=='playing')leaveInspection();
   if(!inspection&&camera.view?.enabled)camera.clearViewOffset();
   if(!inspection&&camera.zoom!==1){camera.zoom=1;camera.updateProjectionMatrix()}
   player.visible=!inspection;
+  if(hotel.active)hotel.frameView();
+  // The hotel camera hides the player when it pulls in against a wall.
+  if(player.visible){nestHipPlates();fitField();wardrobe.sync()}
+  if(hotel.active)return;
   if(inspection||overview||insideLift())resetStairCamera();
   if(inspection)frameExhibit();
   else if(overview){

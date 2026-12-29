@@ -94,6 +94,32 @@ const wardrobe=await (async()=>{
   // Share position/normal buffers, but never the local player's paint masks
   // or dynamically fitted Field/hip geometries.
   const visitorMeshes=new Map();
+  // Visitors animate each hand as a rigid unit. Keep the original articulated
+  // joints for local interactions, and share the two sets of visitor hands.
+  const hands=new Map();
+  function visitorHand(model,id){
+    const palm=model[id];
+    if(hands.has(palm))return hands.get(palm);
+    const first=id===15?45:30,parts=[palm,...model.slice(first,first+15)];
+    const hand=new T.BufferGeometry(),indices=[];
+    let count=0;
+    for(const part of parts){
+      for(const index of part.index.array)indices.push(count+index);
+      count+=part.attributes.position.count;
+    }
+    hand.setIndex(indices);
+    for(const [name,attr] of Object.entries(palm.attributes)){
+      if(name==='wardrobePaint')continue;
+      const data=new attr.array.constructor(count*attr.itemSize);
+      let offset=0;
+      for(const part of parts){
+        const values=part.attributes[name].array;
+        data.set(values,offset);offset+=values.length;
+      }
+      hand.setAttribute(name,new T.BufferAttribute(data,attr.itemSize,attr.normalized));
+    }
+    hands.set(palm,hand);return hand;
+  }
   const api={
     list:looks.map(item=>({id:item.id,name:item.name,description:item.description,
       get colors(){return [...(saved[item.id]??item.paint??item.colors)]}
@@ -132,7 +158,8 @@ const wardrobe=await (async()=>{
       const painted=!!cast.paint||palette.some((color,i)=>color!==cast.colors[i]);
       let model=visitorMeshes.get(cast.model);
       if(!model){
-        model=cast.model.map(source=>{
+        model=cast.model.slice(0,30).map((source,id)=>{
+          if(id===15||id===16)source=visitorHand(cast.model,id);
           const g=new T.BufferGeometry();g.setIndex(source.index);
           for(const [name,attribute] of Object.entries(source.attributes))if(name!=='wardrobePaint')g.setAttribute(name,attribute);
           mask(g,cast.keys);return g;

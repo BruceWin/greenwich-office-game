@@ -81,7 +81,7 @@ let currentRoom;
 function roomTone(){
   if(_muted||!_audio||state!=='playing')return;
   const threshold=currentRoom==='room/lobby'?11.8:12.2;
-  const key=insideLift()||lift.riding?'room/cabin':player.position.z>threshold?'room/lobby':'room/office';
+  const key=hotel.active?'room/lobby':insideLift()||lift.riding?'room/cabin':player.position.z>threshold?'room/lobby':'room/office';
   if(currentRoom!==key||!cuePlaying('room')){
     currentRoom=key;
     cue(key,.32,0,{group:'room',loop:true});

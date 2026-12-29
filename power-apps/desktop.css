@@ -45,6 +45,20 @@
 #maker-desktop h1{font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-.7px;color:#292536}
 #maker-desktop .maker-heading p:last-child{font-size:12px;color:#7b7382;margin-top:5px}
 #maker-desktop .maker-local-badge{display:flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid #e0dce4;border-radius:20px;padding:5px 10px;background:#fff;font-size:9px;color:#756b7d}
+#maker-desktop .maker-destination{display:flex;align-items:center;gap:24px;position:relative;isolation:isolate;overflow:hidden;margin-bottom:24px;padding:26px 28px;background:linear-gradient(115deg,#103f43,#19565a);border:1px solid #927e4c;border-radius:6px;color:#faf3e3;box-shadow:0 5px 16px #153e4014}
+#maker-desktop .maker-destination:after{content:"";position:absolute;z-index:-1;width:280px;height:280px;right:-70px;top:-150px;border:1px solid #d6ba7040;border-radius:50%;box-shadow:0 0 0 30px #d6ba7009,0 0 0 60px #d6ba7008;pointer-events:none}
+#maker-desktop .maker-destination-seal{display:grid;place-items:center;flex-shrink:0;width:66px;height:80px;border:1px solid #cbb57a;border-radius:35px 35px 5px 5px;color:#e5cc90;font:32px/1 Georgia,serif;box-shadow:inset 0 0 0 5px #15494c,inset 0 0 0 6px #cbb57a55}
+#maker-desktop .maker-destination-copy{flex:1;min-width:0}
+#maker-desktop .maker-destination-eyebrow{font-size:9px;letter-spacing:2px;color:#dfca98;font-weight:600}
+#maker-desktop .maker-destination h2{margin:4px 0 6px;font:30px/1.2 Georgia,serif;letter-spacing:-.4px;color:#fff6e2}
+#maker-desktop .maker-destination p{font-size:12px;color:#e2eeea}
+#maker-desktop .maker-destination-note{display:block;margin-top:7px;font-size:11px;color:#d0dfda}
+#maker-desktop .maker-destination button{display:flex;align-items:center;justify-content:center;gap:14px;flex-shrink:0;min-height:44px;background:#f0ddac;border-color:#e5cb90;color:#173e3e;box-shadow:0 3px 8px #0002}
+#maker-desktop .maker-destination button:hover{background:#fff0c9;border-color:#fff0c9}
+#maker-desktop .maker-destination button:focus-visible{outline-color:#fff0c9;outline-offset:4px}
+#maker-desktop .maker-destination button svg{width:17px;height:17px}
+@media(max-width:1100px){#maker-desktop .maker-destination{flex-wrap:wrap;gap:16px;padding:22px}#maker-desktop .maker-destination-copy{flex-basis:calc(100% - 82px)}#maker-desktop .maker-destination button{margin-left:82px}}
+@media(max-width:650px){#maker-desktop .maker-destination{padding:20px 16px;gap:12px}#maker-desktop .maker-destination-seal{width:42px;height:56px;font-size:23px}#maker-desktop .maker-destination-copy{flex-basis:calc(100% - 54px)}#maker-desktop .maker-destination h2{font-size:25px}#maker-desktop .maker-destination-eyebrow{font-size:8px;letter-spacing:1px}#maker-desktop .maker-destination-note{font-size:10px}#maker-desktop .maker-destination button{margin-left:0;width:100%}}
 #maker-desktop .maker-library{padding:0}
 #maker-desktop .maker-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 #maker-desktop .maker-section-heading h2{font-size:17px;font-weight:600;letter-spacing:-.3px}
@@ -99,6 +113,24 @@
 #maker-desktop .maker-selected{position:absolute;top:10px;right:10px;background:#fff;color:#69497e;border:1px solid #d9c8e6;border-radius:20px;display:flex;align-items:center;gap:4px;padding:4px 8px;font-size:9px;z-index:2}
 #maker-desktop .maker-selected svg{width:12px;height:12px}
 #maker-desktop .maker-empty{padding:30px;border:1px dashed #cdc1d5;color:#8b7b95;font-size:12px}
+/* Keep Play within reach below the group travel banner in a laptop-sized host. */
+@media(min-width:1001px) and (max-height:900px){
+  #maker-desktop .maker-main:has([data-action="launch"]){
+    padding-top:12px;
+    .maker-breadcrumb,.maker-heading p,.maker-destination-eyebrow,.maker-destination p{display:none}
+    .maker-heading,.maker-destination,.maker-running{margin-bottom:12px}
+    .maker-destination{flex-wrap:nowrap;gap:16px;padding:12px 20px}
+    .maker-destination-copy{flex-basis:0}
+    .maker-destination-seal{width:46px;height:56px;font-size:24px}
+    .maker-destination h2{margin:0;font-size:25px}
+    .maker-destination-note{margin-top:3px}
+    .maker-destination button{margin-left:0}
+    .maker-running{padding-block:6px}
+    .maker-card-art{height:clamp(54px,calc(25vh - 110px),88px)}
+    .maker-app-icon{width:36px;height:36px;border-radius:9px}
+    .maker-card-kind{display:none}
+  }
+}
 @media(min-width:1600px){#maker-desktop .maker-main{padding-left:max(45px,calc((100vw - 1500px)/2));padding-right:max(45px,calc((100vw - 1500px)/2))}}
 @media(max-width:1000px){#maker-desktop{inset:10px}#maker-desktop .maker-nav{width:176px}#maker-desktop .maker-nav-bottom button{font-size:10px;gap:5px;padding-left:8px;padding-right:6px}#maker-desktop .maker-nav-bottom kbd{font-size:8px}#maker-desktop .maker-local-badge{display:none}#maker-desktop .maker-cards{grid-template-columns:repeat(2,minmax(0,1fr))}#maker-desktop .maker-content-footer{flex-direction:column;gap:8px}}
 @media(max-width:650px){#maker-desktop{inset:0;border-radius:0;border:0}#maker-desktop .maker-browser{height:29px;padding:0 10px;gap:10px}#maker-desktop .maker-browser-tab{padding-right:16px}#maker-desktop .maker-browser-dots,#maker-desktop .maker-address>span{display:none}#maker-desktop .maker-address{flex:1;width:auto;font-size:8px;padding-left:6px}#maker-desktop .maker-topbar{height:52px;padding:0 13px;gap:12px}#maker-desktop .maker-brand{font-size:17px}#maker-desktop .maker-environment{font-size:10px}#maker-desktop .maker-environment small{font-size:8px}#maker-desktop .maker-avatar{display:none}#maker-desktop .maker-waffle{font-size:25px;width:16px}#maker-desktop .maker-nav{width:63px;padding:17px 6px 8px;gap:8px}#maker-desktop .maker-nav button{padding:12px;min-height:46px;justify-content:center}#maker-desktop .maker-nav button span,#maker-desktop .maker-nav-title,#maker-desktop .maker-nav-caption,#maker-desktop .maker-machine,#maker-desktop .maker-nav kbd{display:none}#maker-desktop .maker-nav-rule{margin:8px}#maker-desktop .maker-nav-bottom{padding-top:0}#maker-desktop .maker-nav-bottom button{padding:12px}#maker-desktop .maker-nav-bottom svg{width:20px}#maker-desktop .maker-main{padding:17px 17px 0}#maker-desktop .maker-breadcrumb{font-size:9px;margin-bottom:12px}#maker-desktop h1{font-size:25px;letter-spacing:-.7px}#maker-desktop .maker-heading{margin-bottom:16px}#maker-desktop .maker-heading p:last-child{font-size:11px}#maker-desktop .maker-section-heading>span{display:none}#maker-desktop .maker-cards{grid-template-columns:1fr;gap:16px}#maker-desktop .maker-card h3{font-size:15px}#maker-desktop .maker-card p{font-size:12px}#maker-desktop .maker-card-footer button{min-height:44px;font-size:12px}#maker-desktop .maker-card-footer>span{font-size:9px}#maker-desktop .maker-desktop-footer{height:29px;padding:0 10px;font-size:7px}#maker-desktop .maker-desktop-footer>span:last-child{display:none}#maker-desktop .maker-running{align-items:flex-start;flex-wrap:wrap;padding:13px}#maker-desktop .maker-running .maker-online{margin-top:6px}#maker-desktop .maker-running>div{flex:1}#maker-desktop .maker-running button{margin-left:16px;min-height:44px}#maker-desktop .maker-announcement{font-size:11px;bottom:40px}}

@@ -218,9 +218,10 @@ const challenges=(()=>{
     const point=same?target:{x:-9,z:16.7};
     const dx=point.x-player.position.x,dz=point.z-player.position.z,distance=Math.hypot(dx,dz);
     $c('arrow').style.transform=`rotate(${Math.atan2(dx,-dz)+yaw}rad)`;
-    $c('distance').textContent=same?`Target ${run.index+1} / ${run.targets.length} · ${Math.ceil(distance)} m`
-      :`Floor ${directory[target.floor].id} · ${lift.riding?'Lift in motion':flight!==null?'Continue on the stairs':'Lift or stairs in reception'}`;
-    $c('clock').textContent=`${Math.floor(Math.ceil(run.remaining)/60)}:${String(Math.ceil(run.remaining)%60).padStart(2,'0')}`;
+    setText($c('distance'),same?`Target ${run.index+1} / ${run.targets.length} · ${Math.ceil(distance)} m`
+      :`Floor ${directory[target.floor].id} · ${lift.riding?'Lift in motion':flight!==null?'Continue on the stairs':'Lift or stairs in reception'}`);
+    const seconds=Math.ceil(run.remaining);
+    setText($c('clock'),`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`);
     $c('clock').classList.toggle('urgent',run.remaining<=15);
     run.pulseAge+=dt;
     run.pulse.visible=run.pulseAge<.5&&run.pulseFloor===level;
@@ -247,5 +248,5 @@ const challenges=(()=>{
     return false;
   }
 
-  return {list,start,stop,step,blocked,get active(){return !!run},reset(){stop();records.clear()}};
+  return {list,start,stop,step,blocked,get active(){return !!run}};
 })();

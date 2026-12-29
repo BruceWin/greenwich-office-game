@@ -41,6 +41,7 @@ haze.color.copy(light('muted',.65));
 function block(x,z,w,d,top){blockers.push({x,z,w:w/2,d:d/2,top})}
 const ledClearance=1.54;
 function clearance(x,z){
+  if(hotel.active)return 1.68;
   // The crown is 2.26 m high. Allow for the visor ahead of the root when
   // crossing under the lower LED housings on the 5 × 3 m grid.
   const dx=x-clamp(Math.round(x/5),-2,2)*5,dz=z-clamp(Math.round(z/3),-3,3)*3;
@@ -51,6 +52,7 @@ function distanceSq(b,x,z){
   return dx*dx+dz*dz;
 }
 function blocked(x,z){
+  if(hotel.active)return hotel.blocked(x,z);
   const p=player.position;
   if(challenges.blocked(x,z)||p.y>clearance(x,z))return true;
   if(level===0){
@@ -68,6 +70,7 @@ function blocked(x,z){
   return false;
 }
 function supportHeight(x,y,z){
+  if(hotel.active)return 0;
   let top=0;
   for(const b of blockers)if(b.top<=y&&b.top>top&&distanceSq(b,x,z)<.135**2)top=b.top;
   return top;

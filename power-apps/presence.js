@@ -4,6 +4,9 @@ function shareOffice(access) {
   const group='office', peers=new Map();
   const looks=wardrobe.list.map(item=>item.id);
   const desksById=suites.flatMap(suite=>suite.desks);
+  const lanes=[0,1.4,-1.4,2.8,-2.8,4.2,-4.2,5.6,-5.6];
+  let trip=hotel.trip;
+  let blockedSince=null;
   let socket,pending,joined=false,attempt=0,retry,deadline,tick,previous,lastSent=0,arrived;
   let self,lastChair,returningChair;
   const round=n=>Math.round(n*100)/100;
@@ -16,9 +19,42 @@ function shareOffice(access) {
   function send(data){
     socket.send(JSON.stringify({type:'sendToGroup',group,noEcho:true,dataType:'json',data}));
   }
-  function publish(hello=false){
-    if(!joined||socket.readyState!==WebSocket.OPEN||socket.bufferedAmount>4096)return;
+  function atEntrance(p){
+    return level===0&&p.y===0&&p.z===(hotel.active?18:21);
+  }
+  function changeMap(){
+    const moved=trip%2!==hotel.trip%2;
+    trip=hotel.trip;
+    previous=null;
+    // A reconnect can miss an entire round trip. Keep the local pose and seat.
+    if(!moved)return;
+    lastChair=null;
+    if(!peers.size)return;
+    returningChair=null;
+    for(const [id,peer] of peers){
+      if(peer.chair)peer.chair.occupied=false;
+      peer.chair=null;
+      visitors.remove(id);
+    }
+    // The player may have walked away before the first network tick.
+    const p=player.position;
+    if(!atEntrance(p)||p.x!==0)return;
+    const slot=[self,...peers.keys()].sort().indexOf(self);
+    p.x=lanes[slot%lanes.length];
+    p.z+=1.4*Math.floor(slot/lanes.length);
+  }
+  function publish(hello=false,active=seating.active){
+    if(!joined||socket.readyState!==WebSocket.OPEN)return;
     const now=performance.now();
+    if(socket.bufferedAmount>4096){
+      blockedSince??=now;
+      if(now-blockedSince>=15000)reconnect();
+      return;
+    }
+    // A blocked map reply can leave both players waiting with empty peer lists.
+    // Announce the current state once, without replaying old positions.
+    if(blockedSince!==null){blockedSince=null;hello=true;previous=null}
+    if(trip!==hotel.trip)changeMap();
     if(!hello&&!peers.size)return;
     // If both tabs stalled, each can expire the other on the same tick.
     // Send one last snapshot before going quiet so they can rediscover each other.
@@ -27,16 +63,14 @@ function shareOffice(access) {
     const {primary,secondary,accent}=wardrobe.colors;
     const awake=[];
     desksById.forEach((desk,i)=>{if(desk.awake)awake.push(i)});
-    // A returning player may still be seated locally. Let occupants already
-    // in the room answer the hello before trying to reclaim their chair.
-    const active=hello?null:seating.active;
     const data=[hello?1:0,round(x),round(y+carrier.position.y),round(z),level,
       round(Math.atan2(Math.sin(facing),Math.cos(facing))),wardrobe.current,
       primary,secondary,accent,!!active,gate.hold>0&&Math.abs(x)<2.2&&Math.abs(z-12)<2.2,awake];
     // Send the parked position once on standing. Keep full precision: rounding
     // a chair tucked up against a desk can put it inside the desk collider.
     const chair=active||lastChair;
-    if(chair)data.push([chair.id,chair.x,chair.z]);
+    if(chair||trip)data.push(chair?[chair.id,chair.x,chair.z]:null);
+    if(trip)data.push(trip);
     const key=JSON.stringify(data);
     if(peers.size&&key===previous&&now-lastSent<5000)return;
     send(data);previous=key;lastSent=now;lastChair=active;
@@ -44,23 +78,35 @@ function shareOffice(access) {
   function receive({fromUserId:id,data}){
     if(typeof id!=='string'||!id||id.length>128||id===self)return;
     if(data==='leave')return remove(id);
-    if(!Array.isArray(data)||(data.length!==13&&data.length!==14))return;
-    const [hello,x,y,z,floor,angle,look,primary,secondary,accent,seated,open,awake,seat]=data;
+    if(!Array.isArray(data)||data.length<13||data.length>15)return;
+    const [hello,x,y,z,floor,angle,look,primary,secondary,accent,seated,open,awake,seat,next=0]=data;
     if((hello!==0&&hello!==1)||![x,y,z,angle].every(Number.isFinite)||
        Math.abs(x)>25||Math.abs(y)>15||Math.abs(z)>40||Math.abs(angle)>3.15||
        !Number.isInteger(floor)||!suites[floor]||!looks.includes(look)||
        ![primary,secondary,accent].every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c))||
        typeof seated!=='boolean'||typeof open!=='boolean'||!Array.isArray(awake)||
        awake.length>desksById.length||!awake.every(i=>Number.isInteger(i)&&desksById[i]))return;
+    if(!Number.isSafeInteger(next)||next<0||next>1e9)return;
+    if(next%2&&(floor!==0||seated||open||awake.length||seat!=null))return;
+    if(seat!=null){
+      if(!Array.isArray(seat)||seat.length!==3||!Number.isInteger(seat[0]))return;
+      const [index,cx,cz]=seat,candidate=seating.seats[index];
+      if(!candidate||![cx,cz].every(Number.isFinite)||Math.abs(cx)>13.3||Math.abs(cz)>11.3)return;
+      if(seated&&(candidate.level!==floor||Math.hypot(x-cx,z-cz)>1.55))return;
+    }
+    if(next<hotel.trip){
+      // Answer even if this is the only other guest and our timer is quiet.
+      if(hello)publish(true);
+      return;
+    }
+    if(next>hotel.trip)hotel.travel(next);
+    if(trip!==hotel.trip)changeMap();
     const seen=performance.now();
     const prior=peers.get(id)?.chair;
     let chair=null;
-    if(seat!==undefined){
-      if(!Array.isArray(seat)||seat.length!==3||!Number.isInteger(seat[0]))return;
+    if(seat!=null){
       const [index,cx,cz]=seat,candidate=seating.seats[index];
-      if(!candidate||![cx,cz].every(Number.isFinite))return;
       if(seated){
-        if(candidate.level!==floor||Math.hypot(x-cx,z-cz)>1.55)return;
         // Resolve simultaneous claims identically on every client, using only
         // the pseudonyms assigned by Azure, never a name from the payload.
         const owner=candidate.occupied&&[...peers].find(([,p])=>p.chair===candidate);
@@ -76,23 +122,23 @@ function shareOffice(access) {
     // When reception is occupied, put the newcomer beside the first player.
     // Never move someone who has already walked away from the entrance.
     const p=player.position;
-    if(!hello&&seen-arrived<1200&&level===0&&p.z===21&&p.y===0&&p.x===0&&
-       floor===0&&Math.hypot(x,z-21)<1){
+    if(seen-arrived<1200&&atEntrance(p)&&lanes.includes(p.x)&&
+       floor===0&&Math.hypot(x-p.x,z-p.z)<1){
       const others=Array.from(peers.values());
-      const free=[1.4,-1.4,2.8,-2.8,4.2,-4.2].filter(lane=>!blocked(lane,21)&&
-        others.every(o=>o.floor!==0||Math.hypot(lane-o.x,21-o.z)>1));
+      const free=lanes.filter(lane=>!blocked(lane,p.z)&&
+        others.every(o=>o.floor!==0||Math.hypot(lane-o.x,p.z-o.z)>1));
       if(free.length)p.x=free[Math.floor(Math.random()*free.length)];
     }
     visitors.set(id,{x,y,z,level:floor,facing:angle,look,colors:{primary,secondary,accent},seated,chair});
     if(open&&level===floor&&Math.abs(x)<2.2&&Math.abs(z-12)<2.2)gate.hold=3;
-    for(const i of awake)desksById[i].awake=true;
+    for(const i of awake)wakeDesk(desksById[i],false);
     if(hello)previous=null;
   }
   function disconnect(){
     clearTimeout(retry);clearTimeout(deadline);clearInterval(tick);
     if(joined&&socket.readyState===WebSocket.OPEN)send('leave');
     joined=false;pending=null;socket?.close();socket=null;
-    lastChair=null;
+    lastChair=null;blockedSince=null;
     for(const id of peers.keys())remove(id);
   }
   function reconnect(){
@@ -124,7 +170,9 @@ function shareOffice(access) {
           if(!m.success)return reconnect();
           clearTimeout(deadline);joined=true;attempt=0;
           arrived=performance.now();returningChair=seating.active;
-          publish(true);tick=setInterval(publish,100);
+          // Only the joining player defers a seat claim. A map reply from
+          // someone already here must keep their chair occupied.
+          publish(true,null);tick=setInterval(publish,100);
         }else if(joined&&m?.type==='message'&&m.from==='group'&&m.group===group&&m.dataType==='json'){
           receive(m);
         }

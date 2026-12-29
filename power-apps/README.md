@@ -6,7 +6,9 @@ Press **R** near a desk chair to sit, use **WASD** or the arrow keys to roll aro
 
 Press **E** to wake a Dell and **E** again to use it, standing or seated. Its simulated maker portal accepts mouse clicks or arrow keys and Enter. Appearance offers six characters, twelve looks and three custom colours per look. The browser remembers your choice when storage is available. Escape returns to the office.
 
-Only the games on the Dell run against a clock. Weave through gates in **Aisle slalom**, deliver packages across three floors in **Parcel relay**, or catch moving targets in **Signal sweep**. Stop at any Dell to end an activity.
+Choose **Travel with everyone** to visit Hotel Aurelia. The trip ends any active challenges and brings all connected players to the grand hall. Upstairs, the two suites overlook the lagoon. To go back, press **E** at the reception Dell to the right of the stairs and choose **Return everyone**. A new arrival joins the group on its current map. The relay does not store a destination after everyone leaves.
+
+Only the games on the Dell run against a clock. Weave through gates in **Aisle slalom**, deliver packages across three floors in **Parcel relay**, or catch moving targets in **Signal sweep**. Stop at any Dell to end an activity. Your best time for each game lasts until you close or reload the app, even if you visit the hotel or return to the entrance.
 
 ## Install in another environment
 

@@ -25,8 +25,8 @@ const visitors=(()=>{
     const sample=peer.phase*(patrol.length-1),frame=Math.floor(sample),mix=sample-frame;
     const next=Math.min(frame+1,patrol.length-1);
     for(const [id,mesh] of parts.entries())if(mesh){
-      const part=id>=45?15:id>=30?16:id,m=mesh.matrix.elements;
-      const from=patrol[frame][part],to=patrol[next][part];
+      const m=mesh.matrix.elements;
+      const from=patrol[frame][id],to=patrol[next][id];
       for(let i=0;i<16;i++)m[i]=(i%5===0?1:0)*(1-weight)+(from[i]+(to[i]-from[i])*mix)*weight;
       mesh.matrixWorldNeedsUpdate=true;
     }
@@ -51,7 +51,6 @@ const visitors=(()=>{
         bend(parts,arm.id,arm.id+1,arm.shoulder,arm.elbow,arm.wrist,a,b,d.set(Math.sign(arm.shoulder.x)*.6,-.2,-.65));
         parts[arm.cap].matrix.copy(parts[arm.id].matrix);
         parts[arm.hand].matrix.copy(parts[arm.id+1].matrix);
-        for(let i=0;i<15;i++)parts[(arm.hand===15?45:30)+i].matrix.copy(parts[arm.hand].matrix);
       }
     }
     if(rig.rill)for(const [cap,arm] of [[28,2],[29,7]])parts[cap].matrix.copy(parts[arm].matrix);
@@ -59,6 +58,7 @@ const visitors=(()=>{
     peer.pass.update();
   }
   const api={
+    get active(){return peers.size>0},
     set(id,snapshot){
       if(!((typeof id==='string'&&id.length>0&&id.length<=128)||(typeof id==='number'&&Number.isFinite(id))))return false;
       if(!snapshot||!['x','y','z','facing'].every(key=>Number.isFinite(snapshot[key])&&Math.abs(snapshot[key])<10000)||!Number.isInteger(snapshot.level)||snapshot.level<0||snapshot.level>=directory.length)return false;
@@ -75,9 +75,10 @@ const visitors=(()=>{
         const rig=wardrobe.createFigure(look,colors),pass=seating.createPass(rig.joints,rig.look);
         rig.root.name='Visitor · '+String(id);rig.root.add(pass.group);
         peer.pass?.dispose();peer.rig?.dispose();
-        Object.assign(peer,{rig,pass,appearance});
+        Object.assign(peer,{rig,pass,appearance,needsPose:true});
       }
       peer.target.set(snapshot.x,snapshot.y,snapshot.z);
+      if(peer.chair!==snapshot.chair)peer.needsPose=true;
       peer.chair=snapshot.chair;
       // Once seated, move the rider with the chair rather than letting the
       // walking interpolation drag them behind it. Keep sit/stand transitions.
@@ -87,13 +88,10 @@ const visitors=(()=>{
       }
       if(peer.level!==snapshot.level||peer.position.distanceToSquared(peer.target)>36){
         peer.position.copy(peer.target);peer.facing=snapshot.facing;peer.phase=peer.gait=0;
-        peer.sit=snapshot.seated===true?1:0;
+        peer.sit=snapshot.seated===true?1:0;peer.needsPose=true;
       }
       peer.level=snapshot.level;peer.heading=snapshot.facing;peer.seated=snapshot.seated===true;
-      const area=suites[peer.level]?.area;
-      if(area&&peer.rig.root.parent!==area)area.add(peer.rig.root);
-      peer.rig.root.position.copy(peer.position);peer.rig.root.rotation.y=peer.facing;
-      pose(peer);return true;
+      return true;
     },
     remove(id){
       const peer=peers.get(id);if(!peer)return false;
@@ -104,21 +102,30 @@ const visitors=(()=>{
       dt=Math.min(dt,.1);const blend=1-Math.exp(-12*dt);
       for(const peer of peers.values()){
         const beforeX=peer.position.x,beforeZ=peer.position.z;
+        const gait=peer.gait,sit=peer.sit;
         peer.position.lerp(peer.target,blend);
         const distance=Math.hypot(peer.position.x-beforeX,peer.position.z-beforeZ);
         if(dt>0){
           peer.phase=(peer.phase+distance/1.44)%1;
           peer.gait=damp(peer.gait,clamp(distance/dt/.85,0,1),12,dt);
           peer.sit=damp(peer.sit,peer.seated?1:0,9,dt);
+          // Let the damped pose settle instead of refitting idle clothing forever.
+          if(peer.gait<1e-8)peer.gait=0;
+          if(Math.abs(peer.sit-Number(peer.seated))<1e-8)peer.sit=Number(peer.seated);
         }
         peer.facing+=Math.atan2(Math.sin(peer.heading-peer.facing),Math.cos(peer.heading-peer.facing))*blend;
-        const area=suites[peer.level]?.area;
+        const area=hotel.active?hotel.world:suites[peer.level]?.area;
         if(area&&peer.rig.root.parent!==area)area.add(peer.rig.root);
         peer.rig.root.position.copy(peer.position);peer.rig.root.rotation.y=peer.facing;
         // The suite parent owns same/adjacent-floor visibility and vertical
         // offsets, including stair openings, facade views and shadow passes.
         peer.rig.root.visible=!lift.riding;
-        pose(peer);
+        if(peer.gait||gait||peer.sit!==sit)peer.needsPose=true;
+        // Keep interpolating hidden visitors, but fit their clothes and pass
+        // only once, just before the first frame that can show the new pose.
+        if(peer.needsPose&&area?.visible&&peer.rig.root.visible){
+          pose(peer);peer.needsPose=false;
+        }
       }
     }
   };

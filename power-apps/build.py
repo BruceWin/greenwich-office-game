@@ -59,7 +59,9 @@ head, script = html.split('<script type="module">')
 before, after = script.split('// GAME_SOURCE')
 source, tail = after.split('</script>')
 files = ('foley plinths marble lift-interior lift-portal greenwich meshes office landing-seat '
-         'floor-sign grand-stair collection studio lab club-bay building walk field hip-plate quay wardrobe').split()
+         'floor-sign grand-stair collection studio lab club-bay building walk field hip-plate quay wardrobe '
+         'hotel-floor hotel-hall hotel-stairs hotel-lions hotel-chandelier hotel-reception '
+         'hotel-suites hotel-paradise hotel').split()
 # Microsoft's CLI generates the environment-specific schema when the join API
 # is registered. A fresh checkout remains an offline, self-contained office.
 schema = root / '.power/schemas/appschemas/dataSourcesInfo.ts'

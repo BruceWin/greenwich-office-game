@@ -488,6 +488,7 @@ function leaveInspection(){
   inspection=null;
 }
 function inspectCase(event){
+  if(hotel.active)return false;
   if(inspection){leaveInspection();return true}
   if(overview||jumps||flight!==null||lift.riding||hallAction())return false;
   let closest=event?Infinity:2.2,choice,focus;

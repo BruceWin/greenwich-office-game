@@ -118,7 +118,7 @@
   </table>
   <p class="touch">Thumbstick to walk. Drag to look. Push the stick fully and tap Jump twice to clear a row. Open Menu to switch characters, change the view or use the terminal. Stop near a Dell and tap to press its switch.</p>
   <p>In the lobby, face the office for the lift on your left and stairs on your right.<br>On the stairs, cross the landing and double back.</p>
-  <p>Press E to wake a Dell, then E again to use it. Use arrows and Enter or click.<br>Escape leaves the computer. Return to any Dell to stop a game.<br>Find the riverside exits on either side of ground-floor reception.</p>
+  <p>Press E to wake a Dell, then E again to use it. Use arrows and Enter or click.<br>Escape leaves the computer. Return to any Dell to stop a game.<br>Visit Hotel Aurelia together. Use the Dell at hotel reception to bring everyone back.<br>Find the riverside exits on either side of ground-floor reception.</p>
   <button id="help-close">Back</button>
   <p class="dim keys">Press any key to close</p>
 </div></div>
@@ -250,6 +250,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   sizeScene();
+  desktopStill=false;
   if (typeof resized === 'function') resized();
 });
 
@@ -326,7 +327,15 @@ function toggleSound() {
 }
 
 const $ = id => document.getElementById(id);
+// Rewriting identical hints still replaces text nodes and invalidates styles.
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+function setHidden(element, hidden) {
+  if (element.hidden !== hidden) element.hidden = hidden;
+}
 let state = 'playing', shake = 0;
+let desktopStill=false;
 let _helpFrom = 'playing';
 // Backquote can arrive during the first asynchronous model load.
 let fpsStart = 0, framesShown = 0;
@@ -340,6 +349,7 @@ let fpsStart = 0, framesShown = 0;
 function show(next) {
   _held.clear();_pressed.clear();_stepPressed.clear();_clicks.clear();_stepClicks.clear();
   state = next;
+  $('panel').hidden = next !== 'playing';
   document.body.classList.toggle('playing',next==='playing');
   if (next === 'playing') renderer.domElement.focus({preventScroll:true});
   if (next !== 'playing') stopCue();
@@ -350,12 +360,13 @@ $('paused').onclick=event=>{
   if(event.target===event.currentTarget&&!renderer.getContext().isContextLost())show('playing');
 };
 
-function enterOffice() {
+function enterOffice(screen='playing') {
   stopCue();
   seating.reset();
-  challenges.reset();
-  show('playing');
+  challenges.stop();
+  show(screen);
   reset();
+  if(hotel.active)hotel.arrive();
 }
 
 // Only undo pauses caused by leaving the tab, never a deliberate pause.
@@ -416,14 +427,19 @@ function frame() {
   _pressed.clear();
   _clicks.clear();
 
+  // The Dell is HTML. Keep the last canvas frame behind it once the camera
+  // settles, but continue drawing if another player can move in the border.
+  const still=state==='computer'&&!visitors.active&&deskView<.000001&&!shake;
+  if(still&&desktopStill)return;
+  desktopStill=still;
   roomTone();
   if (typeof draw === 'function') draw(dt, _accumulator / STEP);
-  visitors.update(dt);
   shake = Math.max(0, shake - dt);
   const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
   camera.position.x += shakeX;
   camera.position.y += shakeY;
-  renderSoloOffice();
+  if(hotel.active){visitors.update(dt);hotel.render()}
+  else renderSoloOffice(dt);
   camera.position.x -= shakeX;
   camera.position.y -= shakeY;
 }

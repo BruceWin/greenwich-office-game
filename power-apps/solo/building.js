@@ -284,12 +284,18 @@ function hallBlocked(x,z){
   return false;
 }
 function stairHeight(x,z,stepped){
+  if(hotel.active)return hotel.height(z,stepped);
   const depth=clamp((stairStart-z)/.375,0,12);
   const steps=x<spine?depth:24-depth;
   return (flight-level)*storey+(stepped?Math.ceil(steps-1e-6):steps)*half/12;
 }
 function traverseStairs(){
   const {x,z}=player.position;
+  if(hotel.active){
+    carrier.position.y=hotel.height(z);
+    flight=carrier.position.y>0&&carrier.position.y<6?0:null;
+    return;
+  }
   if(x>=8.5&&x<=12.5&&z>=12.65&&z<stairStart){
     if(flight===null)flight=x<spine?level:level-1;
     const nearest=x<spine?flight:flight+1;
@@ -368,7 +374,7 @@ function clipStairCamera(x,y,z){
 }
 function insideLift(){
   const {x,z}=player.position;
-  return Math.abs(x+9)<1.35&&z>12.5&&z<=14.5;
+  return !hotel.active&&Math.abs(x+9)<1.35&&z>12.5&&z<=14.5;
 }
 function hallAction(){
   if(overview||jumps||flight!==null||lift.riding)return '';
@@ -389,6 +395,7 @@ function hallCue(key,x,z,gain=1,options){
 }
 function useControl(){
   if(state!=='playing')return;
+  if(hotel.active)return hotel.useDell();
   const action=hallAction();
   if(!action)return useDesk();
   if(action==='Scan pass')gate.hold=3;
@@ -462,15 +469,15 @@ function drawBuilding(){
   const {x,z}=player.position,hall=z>12;
   const action=hallAction(),inCar=insideLift();
   const call=lift.to!==null&&!lift.riding&&Math.abs(x+9)<3&&z>15&&z<18;
-  $('location').hidden=!overview&&!call;
-  if(overview)$('location').textContent=`${directory[level].id}  /  ${directory[level].name}`;
-  else if(call)$('location').textContent=`Lift  ${directory[Math.round(lift.at)].id}  →  ${directory[lift.to].id}`;
+  setHidden($('location'),!overview&&!call);
+  if(overview)setText($('location'),`${directory[level].id}  /  ${directory[level].name}`);
+  else if(call)setText($('location'),`Lift  ${directory[Math.round(lift.at)].id}  →  ${directory[lift.to].id}`);
   const buttons=$('destinations');
-  buttons.hidden=!inCar||lift.riding||overview;
+  setHidden(buttons,!inCar||lift.riding||overview);
   if(!buttons.hidden)buttons.classList.toggle('obscured',x>-8.95);
   const desk=nearbyDesk();
-  $('use-desk').hidden=(!action&&!desk)||!!turning;
-  if(action||desk)$('use-label').textContent=action||(pressing?'Using Dell':desk.awake?'Use computer':'Wake Dell');
+  setHidden($('use-desk'),(!action&&!desk)||!!turning);
+  if(action||desk)setText($('use-label'),action||(pressing?'Using Dell':desk.awake?'Use computer':'Wake Dell'));
   // All three shared runs remain visible through the open well. The ground
   // slab and roof are separate batches. The plan shows only local flights.
   for(const [i,part] of stairs.children.entries())part.visible=!overview||part.isGroup===true&&(i===level||i===level-1);

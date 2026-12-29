@@ -83,5 +83,17 @@ function createFieldFit(parts){
 }
 const fitField=(()=>{
   const cloth=createFieldFit(joints);
-  return ()=>{if(geometry===field)cloth.update(pressing?.weight||0)};
+  // Include boots: the trouser hems follow them even though they have no cloth.
+  const pose=[0,2,4,5,6,7,9,10,11,27].map(id=>({id,matrix:new T.Matrix4(),geometry:null}));
+  let lastReach=-1;
+  return ()=>{
+    if(geometry!==field)return;
+    const reach=pressing?.weight||0;
+    // Wardrobe application restores bind meshes, so geometry must match too.
+    if(reach===lastReach&&pose.every(({id,matrix,geometry})=>joints[id].geometry===geometry&&matrix.equals(joints[id].matrix)))return;
+    cloth.update(reach);lastReach=reach;
+    for(const state of pose){
+      state.matrix.copy(joints[state.id].matrix);state.geometry=joints[state.id].geometry;
+    }
+  };
 })();
