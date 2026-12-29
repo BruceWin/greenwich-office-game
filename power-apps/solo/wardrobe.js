@@ -108,6 +108,7 @@ const wardrobe=await (async()=>{
         const next=looks[(looks.indexOf(look)+1)%looks.length];
         $('switch-character').textContent='Switch to '+next.name;
         sync();
+        seating.printPass(current);
       }
       persist();return true;
     },

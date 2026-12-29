@@ -1,3 +1,6 @@
+// Flat ink contours from the same Gardiner signs as the stone plinths.
+import passSigns from '../solo/pass-signs.json';
+
 // Register {x,z,angle,height,level}; angle points away from the backrest.
 // Call pose after the normal character pose, before cloth/hip fitting.
 const seating=(()=>{
@@ -7,17 +10,47 @@ const seating=(()=>{
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),d=new T.Vector3();
   const badge=new T.Group();badge.name='Neck lanyard and staff pass';badge.matrixAutoUpdate=false;
   const strapMat=new T.MeshStandardMaterial({color:0x17656b,roughness:.88,side:T.DoubleSide});
-  const cardMap=canvas(256,352,(ctx,w,h)=>{
-    ctx.fillStyle='#f5f0df';ctx.fillRect(0,0,w,h);
-    ctx.fillStyle='#14545a';ctx.fillRect(0,0,w,66);
-    ctx.fillStyle='#ffffff';ctx.font='bold 23px sans-serif';ctx.fillText('GREENWICH',17,43);
-    ctx.fillStyle='#d3cbb6';ctx.fillRect(20,87,90,106);
-    ctx.fillStyle='#506c70';ctx.beginPath();ctx.arc(65,119,22,0,Math.PI*2);ctx.fill();
-    ctx.beginPath();ctx.ellipse(65,180,36,35,0,Math.PI,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#183e43';ctx.font='bold 30px sans-serif';ctx.fillText('STAFF',20,240);
-    ctx.font='19px sans-serif';ctx.fillText('OFFICE ACCESS',20,269);
-    for(let i=0;i<37;i++)ctx.fillRect(20+i*5.8,292,i%3===0?3:1.5,32);
+  const cardMap=canvas(512,712,(ctx,w,h)=>{
+    ctx.fillStyle='#f6f3e9';ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#103f46';ctx.fillRect(0,0,w,104);ctx.fillRect(0,h-16,w,16);
+    ctx.fillStyle='#c8a464';ctx.fillRect(0,104,w,6);
+    ctx.fillStyle='#fffdf4';ctx.font='bold 42px sans-serif';ctx.letterSpacing='5px';ctx.fillText('GREENWICH',32,76);
+    ctx.fillStyle='#143d43';ctx.font='bold 40px sans-serif';ctx.letterSpacing='2px';ctx.fillText('STAFF',302,188);
+    ctx.font='21px sans-serif';ctx.fillText('ACCESS',304,221);
+    ctx.fillRect(306,248,172,2);ctx.fillRect(32,470,448,2);ctx.fillRect(32,596,448,2);
+    ctx.save();ctx.translate(391,318);ctx.scale(.38,.38);ctx.fill(new Path2D(passSigns.year),'evenodd');ctx.restore();
+    ctx.strokeStyle='#a49371';ctx.lineWidth=2;ctx.strokeRect(31,141,242,302);
+    ctx.fillStyle='#182e30';
+    for(let i=0;i<56;i++)ctx.fillRect(32+i*8,625,[3,1,5,2,2,4,1,3,6,2,1][i%11],44);
   });
+  // Photograph the unposed head and shoulders only when the wearer changes.
+  // Reuse the wardrobe materials so the visor and custom paint match in print.
+  function printPass(id){
+    const studio=new T.Scene(),lens=new T.OrthographicCamera(-.256,.256,.32,-.32,.1,4);
+    studio.background=new T.Color(0xc5d6d7);studio.environment=scene.environment;
+    const key=new T.DirectionalLight(0xfff5de,3.1);key.position.set(-2,3,4);
+    studio.add(key,new T.HemisphereLight(0xf0faff,0xffe6cc,2));
+    lens.position.set(.23,2.014,2);lens.lookAt(0,1.994,.1);
+    for(const part of [0,1,2,7,12,28,29]){
+      const mesh=joints[part];
+      if(mesh.visible)studio.add(new T.Mesh(mesh.geometry,mesh.material));
+    }
+    const target=new T.WebGLRenderTarget(240,300,{colorSpace:T.SRGBColorSpace,samples:4});
+    const pixels=new Uint8Array(240*300*4),previous=renderer.getRenderTarget();
+    try{
+      renderer.setRenderTarget(target);renderer.render(studio,lens);
+      renderer.readRenderTargetPixels(target,0,0,240,300,pixels);
+    }finally{renderer.setRenderTarget(previous);target.dispose()}
+    const ctx=cardMap.image.getContext('2d'),photo=ctx.createImageData(240,300);
+    for(let y=0;y<300;y++)photo.data.set(pixels.subarray(y*960,(y+1)*960),(299-y)*960);
+    ctx.putImageData(photo,32,142);
+    ctx.fillStyle='#f6f3e9';ctx.fillRect(300,370,180,74);ctx.fillRect(32,474,448,120);
+    ctx.fillStyle='#103f46';ctx.font='bold 24px monospace';ctx.letterSpacing='1px';
+    ctx.fillText('GW / '+String(wardrobe.list.findIndex(item=>item.id===id)+1).padStart(3,'0'),305,434);
+    ctx.save();ctx.translate(256,534);ctx.scale(.39,.39);
+    ctx.fill(new Path2D(passSigns[id.split('-')[0]]),'evenodd');ctx.restore();
+    cardMap.needsUpdate=true;
+  }
   const card=new T.Mesh(new T.BoxGeometry(.14,.193,.008),new T.MeshStandardMaterial({color:0xd6d9d5,roughness:.46}));
   const face=new T.Mesh(new T.PlaneGeometry(.132,.184),new T.MeshStandardMaterial({map:cardMap,roughness:.73,side:T.DoubleSide}));
   face.position.z=.0045;card.add(face);badge.add(card);
@@ -126,5 +159,5 @@ const seating=(()=>{
     }
     fitPass();
   }
-  return {seats,nearby,sit,stand,step,pose,reset,get active(){return active},get ready(){return !!active&&!leaving&&progress===1}};
+  return {seats,nearby,sit,stand,step,pose,reset,printPass,get active(){return active},get ready(){return !!active&&!leaving&&progress===1}};
 })();
