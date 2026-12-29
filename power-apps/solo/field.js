@@ -1,5 +1,5 @@
-// Fit the player's cloth after IK without deforming the bind mesh.
-const fitField=(()=>{
+// Each Field wearer owns fitted cloth; the bind mesh stays immutable.
+function createFieldFit(parts){
   // First vertex and count in each bound group of field.gz, before packing.
   const ranges={
     0:{cloth:[0,2476]},2:{cloth:[0,346]},7:{cloth:[0,400]},27:{cloth:[0,128]},
@@ -47,10 +47,8 @@ const fitField=(()=>{
     g.attributes.normal.setUsage(T.DynamicDrawUsage);
     batches.push({id,g,points,inv,pos,nor});
   }
-  const mat=i=>i>=60?caps[i-60]:joints[i].matrix;
-  return function fitField(){
-    if(geometry!==field)return;
-    const reach=pressing?.weight||0;
+  const mat=i=>i>=60?caps[i-60]:parts[i].matrix;
+  return {update(reach=0){
     for(const [side,{id,knee}] of feet.entries()){
       const a=mat(id-2),b=mat(id-1),m=caps[side];
       a.decompose(p,u,q);b.decompose(p,v,q);
@@ -61,7 +59,7 @@ const fitField=(()=>{
     }
     for(const {id,g,points,inv,pos,nor} of batches){
       const {position,normal}=g.attributes;
-      joints[id].geometry=g;
+      parts[id].geometry=g;
       inv.copy(mat(id)).invert();
       for(const {j,a,b,t:rest,fold,d,sleeve} of points){
         const t=rest+reach*sleeve;
@@ -81,5 +79,9 @@ const fitField=(()=>{
       }
       position.needsUpdate=normal.needsUpdate=true;
     }
-  };
+  },dispose(){for(const {g} of batches)g.dispose()}};
+}
+const fitField=(()=>{
+  const cloth=createFieldFit(joints);
+  return ()=>{if(geometry===field)cloth.update(pressing?.weight||0)};
 })();

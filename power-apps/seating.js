@@ -5,7 +5,7 @@ import passSigns from '../solo/pass-signs.json';
 // Call pose after the normal character pose, before cloth/hip fitting.
 const seating=(()=>{
   const seats=[];
-  let active=null,progress=0,leaving=false,origin=null,heading=0,actor=null;
+  let active=null,progress=0,leaving=false,origin=null,heading=0;
   const transform=new T.Matrix4(),shift=new T.Matrix4(),rotation=new T.Quaternion();
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),d=new T.Vector3();
   const badge=new T.Group();badge.name='Neck lanyard and staff pass';badge.matrixAutoUpdate=false;
@@ -25,14 +25,14 @@ const seating=(()=>{
   });
   // Photograph the unposed head and shoulders only when the wearer changes.
   // Reuse the wardrobe materials so the visor and custom paint match in print.
-  function printPass(id){
+  function printPass(id,parts=joints,texture=cardMap){
     const studio=new T.Scene(),lens=new T.OrthographicCamera(-.256,.256,.32,-.32,.1,4);
     studio.background=new T.Color(0xc5d6d7);studio.environment=scene.environment;
     const key=new T.DirectionalLight(0xfff5de,3.1);key.position.set(-2,3,4);
     studio.add(key,new T.HemisphereLight(0xf0faff,0xffe6cc,2));
     lens.position.set(.23,2.014,2);lens.lookAt(0,1.994,.1);
     for(const part of [0,1,2,7,12,28,29]){
-      const mesh=joints[part];
+      const mesh=parts[part];
       if(mesh.visible)studio.add(new T.Mesh(mesh.geometry,mesh.material));
     }
     const target=new T.WebGLRenderTarget(240,300,{colorSpace:T.SRGBColorSpace,samples:4});
@@ -41,7 +41,7 @@ const seating=(()=>{
       renderer.setRenderTarget(target);renderer.render(studio,lens);
       renderer.readRenderTargetPixels(target,0,0,240,300,pixels);
     }finally{renderer.setRenderTarget(previous);target.dispose()}
-    const ctx=cardMap.image.getContext('2d'),photo=ctx.createImageData(240,300);
+    const ctx=texture.image.getContext('2d'),photo=ctx.createImageData(240,300);
     for(let y=0;y<300;y++)photo.data.set(pixels.subarray(y*960,(y+1)*960),(299-y)*960);
     ctx.putImageData(photo,32,142);
     ctx.fillStyle='#f6f3e9';ctx.fillRect(300,370,180,74);ctx.fillRect(32,474,448,120);
@@ -49,21 +49,22 @@ const seating=(()=>{
     ctx.fillText('GW / '+String(wardrobe.list.findIndex(item=>item.id===id)+1).padStart(3,'0'),305,434);
     ctx.save();ctx.translate(256,534);ctx.scale(.39,.39);
     ctx.fill(new Path2D(passSigns[id.split('-')[0]]),'evenodd');ctx.restore();
-    cardMap.needsUpdate=true;
+    texture.needsUpdate=true;
   }
   const card=new T.Mesh(new T.BoxGeometry(.14,.193,.008),new T.MeshStandardMaterial({color:0xd6d9d5,roughness:.46}));
   const face=new T.Mesh(new T.PlaneGeometry(.132,.184),new T.MeshStandardMaterial({map:cardMap,roughness:.73,side:T.DoubleSide}));
   face.position.z=.0045;card.add(face);badge.add(card);
   const clip=new T.Mesh(new T.BoxGeometry(.025,.035,.012),new T.MeshStandardMaterial({color:0xaeb8bc,metalness:.8,roughness:.28}));
   badge.add(clip);
-  const straps=[-1,1].map(()=>{
-    const mesh=new T.Mesh(new T.BoxGeometry(.016,1,.005),strapMat);badge.add(mesh);return mesh;
-  });
+  for(let i=0;i<2;i++)badge.add(new T.Mesh(new T.BoxGeometry(.016,1,.005),strapMat));
   badge.traverse(part=>{part.layers.enable(3);if(part.isMesh)part.castShadow=true});
-  function fitPass(){
-    if(badge.parent!==player)player.add(badge);
-    if(actor!==joints[0].geometry){
-      actor=joints[0].geometry;
+  const passFits=new WeakMap();
+  function fitPass(parts=joints,group=badge){
+    if(group===badge&&group.parent!==player)player.add(group);
+    const actor=parts[0].geometry;
+    if(passFits.get(group)!==actor){
+      passFits.set(group,actor);
+      const [card,clip,...straps]=group.children;
       // Sample the actual jacket/armour front instead of burying the pass
       // in Home's jumper or Field's jacket when the actor changes.
       const pos=actor.attributes.position;
@@ -80,7 +81,19 @@ const seating=(()=>{
         mesh.scale.y=a.distanceTo(b);mesh.quaternion.setFromUnitVectors(c.set(0,1,0),b.sub(a).normalize());
       }
     }
-    badge.matrix.copy(joints[0].matrix);badge.matrixWorldNeedsUpdate=true;
+    group.matrix.copy(parts[0].matrix);group.matrixWorldNeedsUpdate=true;
+  }
+  function createPass(parts,id){
+    const group=badge.clone(true);
+    const texture=canvas(512,712,ctx=>ctx.drawImage(cardMap.image,0,0));
+    const face=group.children[0].children[0];
+    face.material=face.material.clone();face.material.map=texture;
+    printPass(id,parts,texture);fitPass(parts,group);
+    // Visitors do not belong to the passenger-only lift cutaway layer.
+    group.traverse(part=>part.layers.set(0));
+    return {group,update:()=>fitPass(parts,group),dispose(){
+      group.removeFromParent();face.material.dispose();texture.dispose();
+    }};
   }
   function nearby(){
     const approaching=arriving&&(arriving.exit!==null||arriving.time<.99);
@@ -159,5 +172,5 @@ const seating=(()=>{
     }
     fitPass();
   }
-  return {seats,nearby,sit,stand,step,pose,reset,printPass,get active(){return active},get ready(){return !!active&&!leaving&&progress===1}};
+  return {seats,nearby,sit,stand,step,pose,reset,printPass,createPass,get active(){return active},get ready(){return !!active&&!leaving&&progress===1}};
 })();

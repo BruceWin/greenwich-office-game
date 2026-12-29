@@ -38,7 +38,7 @@ const wardrobe=await (async()=>{
   const storageKey='greenwich-office.wardrobe.v1',channels=['primary','secondary','accent'];
   let current='kestrel',saved={},ready=false,look=looks[0],painted=false;
   const uniforms=channels.map(()=>({value:new T.Color()}));
-  const paintedMaterials=new Map([steel,fabric].map(original=>{
+  function paintMaterials(uniforms){return new Map([steel,fabric].map(original=>{
     const material=original.clone();
     material.onBeforeCompile=shader=>{
       original.onBeforeCompile(shader);
@@ -53,13 +53,14 @@ const wardrobe=await (async()=>{
     };
     material.customProgramCacheKey=()=> 'office-wardrobe-v1';
     return [original,material];
-  }));
+  }))}
+  const paintedMaterials=paintMaterials(uniforms);
   const masks=new WeakMap();
   // Colour attributes retain their source material IDs, including on the
   // dynamic Field and hip meshes. Never recolour skin, hair, glass or soles.
-  function mask(g){
-    if(masks.get(g)===look.keys)return;
-    const groups=look.keys.flatMap((keys,channel)=>keys.split(' ').map(key=>[parseInt(key,16),channel]));
+  function mask(g,keys=look.keys){
+    if(masks.get(g)===keys)return;
+    const groups=keys.flatMap((keys,channel)=>keys.split(' ').map(key=>[parseInt(key,16),channel]));
     const byColor=new Map(groups),rgb=g.attributes.color,values=new Float32Array(rgb.count*4);
     for(let i=0;i<rgb.count;i++){
       const r=Math.round(255*Math.sqrt(rgb.getX(i))),g=Math.round(255*Math.sqrt(rgb.getY(i))),b=Math.round(255*Math.sqrt(rgb.getZ(i)));
@@ -69,7 +70,7 @@ const wardrobe=await (async()=>{
       // Preserve the baked light/dark panel hierarchy under custom paint.
       values[4*i+3]=Math.max(.3,Math.min(1.5,Math.max(r,g,b)/110));
     }
-    g.setAttribute('wardrobePaint',new T.BufferAttribute(values,4));masks.set(g,look.keys);
+    g.setAttribute('wardrobePaint',new T.BufferAttribute(values,4));masks.set(g,keys);
   }
   function sync(){
     if(!ready)return;
@@ -89,6 +90,10 @@ const wardrobe=await (async()=>{
   function persist(){
     try{localStorage.setItem(storageKey,JSON.stringify({current,paint:saved}))}catch{}
   }
+  // Cache immutable bind meshes by cast, not by visitor or paint colour.
+  // Share position/normal buffers, but never the local player's paint masks
+  // or dynamically fitted Field/hip geometries.
+  const visitorMeshes=new Map();
   const api={
     list:looks.map(item=>({id:item.id,name:item.name,description:item.description,
       get colors(){return [...(saved[item.id]??item.paint??item.colors)]}
@@ -122,6 +127,33 @@ const wardrobe=await (async()=>{
     resetPaint(){delete saved[current];return api.apply(current)},
     cycle(){return api.apply(looks[(looks.findIndex(item=>item.id===current)+1)%looks.length].id)},
     sync,
+    createFigure(id,colors){
+      const cast=looks.find(item=>item.id===id)??looks[0];
+      const palette=channels.map((key,i)=>typeof colors?.[key]==='string'&&/^#[0-9a-f]{6}$/i.test(colors[key])?colors[key].toLowerCase():(cast.paint??cast.colors)[i]);
+      const painted=!!cast.paint||palette.some((color,i)=>color!==cast.colors[i]);
+      let model=visitorMeshes.get(cast.model);
+      if(!model){
+        model=cast.model.map(source=>{
+          const g=new T.BufferGeometry();g.setIndex(source.index);
+          for(const [name,attribute] of Object.entries(source.attributes))if(name!=='wardrobePaint')g.setAttribute(name,attribute);
+          mask(g,cast.keys);return g;
+        });
+        visitorMeshes.set(cast.model,model);
+      }
+      const materials=painted?paintMaterials(palette.map(color=>({value:new T.Color(color)}))):new Map();
+      const root=new T.Group(),parts=[];
+      for(let part=0;part<model.length;part++){
+        if(part===13||part===14)continue;
+        const material=characterMaterial(cast.model,part),mesh=new T.Mesh(model[part],materials.get(material)??material);
+        mesh.matrixAutoUpdate=false;mesh.visible=model[part].index.count>0;
+        mesh.castShadow=mesh.receiveShadow=part!==12;root.add(mesh);parts[part]=mesh;
+      }
+      const cloth=cast.model===field?createFieldFit(parts):null;
+      if(cloth){cloth.update();for(const mesh of parts)if(mesh)mask(mesh.geometry,cast.keys)}
+      return {root,joints:parts,look:cast.id,rill:cast.model===rill,
+        fit(){cloth?.update()},
+        dispose(){root.removeFromParent();root.clear();cloth?.dispose();for(const material of materials.values())material.dispose()}};
+    },
     init(){
       if(ready)return;
       try{

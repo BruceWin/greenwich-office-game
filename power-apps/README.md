@@ -1,12 +1,18 @@
 # Greenwich Office for Power Apps
 
-This single-player edition opens directly at reception. Explore all four floors at your own pace, visit the riverside through either side of reception or inspect the museum’s collection of everyday objects and home computers.
+The office opens directly at reception, with no lobby or shift timer. Explore all four floors at your own pace, visit the riverside through either side of reception or inspect the museum’s collection of everyday objects and home computers.
 
 Press **E** to wake a Dell and **E** again to use it, standing or seated. Its simulated maker portal accepts mouse clicks or arrow keys and Enter. Appearance offers six characters, twelve looks and three custom colours per look. The browser remembers your choice when storage is available. Escape returns to the office.
 
 Only the games on the Dell run against a clock. Weave through gates in **Aisle slalom**, deliver packages across three floors in **Parcel relay**, or catch moving targets in **Signal sweep**. Stop at any Dell to end an activity.
 
-The app makes no WebSocket, fetch, connector or external asset requests at runtime. It needs no game server, Azure resource or app registration to play. Power Apps supplies its normal authentication and hosting.
+## Shared office
+
+Without the Dataverse join API the build runs solo and makes no external requests. With the API configured, the app starts immediately and joins one shared office in the background. Players see each other move, change clothes, sit, scan through doors and wake Dells. The lift, desktop controls, challenges and scores remain personal. Closing or hiding the tab leaves the shared office. Returning reconnects with a fresh pseudonym. If the service is unavailable you can keep playing solo.
+
+After registering the [join broker](broker/README.md) and configuring the environment, run `npm run pa -- app add dataverse-api --api-name gw_JoinOffice` in the initialized app before building. The CLI supplies `.power/schemas/appschemas/dataSourcesInfo.ts`. The app calls the action through the Power Apps SDK and uses the short-lived URL in memory. Never put a service key or client URL in Vite variables, the bundle or Git.
+
+Each arrival requests a fresh snapshot. With peers present the app sends changes at most ten times a second, sends a heartbeat every five seconds while idle and removes silent visitors after fifteen seconds. Azure Web PubSub relays client state; it does not referee movement, reserve chairs or persist a world after the last player leaves.
 
 ## Build and preview
 
@@ -32,14 +38,14 @@ npm run build
 npm run pa -- app push
 ```
 
-Initialization writes `power.config.json`. This file and `.power/` are ignored; keep tenant, environment, app IDs and all credentials local. Do not add connector configuration or secret values to this repository. Publishing, identity setup, sharing, licensing and testing in the actual tenant remain the deployment owner's responsibility. The game has no custom identity or persistence service.
+Initialization writes `power.config.json`. This file, `.power/` and `src/generated/` are ignored; keep tenant, environment, app IDs and all credentials local. Publishing, identity setup, sharing, licensing and testing in the actual tenant remain the deployment owner's responsibility.
 
 ## Host contract
 
 - Serve `dist/index.html`, `dist/three.min.js`, `dist/icon.svg` and `dist/assets/*` from the app's own origin. Do not serve source files, node_modules or local Power Apps configuration as part of the deployment.
-- No CSP exceptions are needed: `script-src 'self'; connect-src 'none'; worker-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' data:`. Game scripts are external; packed meshes and tracks decompress from in-memory Blob streams, not data-URL fetches. Module preload is disabled.
-- An iframe needs script execution and its ordinary origin. Pointer lock, fullscreen, popups, top navigation and external-game network access are not required. Development Local Play may separately require Chrome/Edge local-network permission, as documented by Microsoft.
-- Build output is about 7 MiB uncompressed, including the sound bank and Three.js. Sound starts only after a user gesture. No score, identity or telemetry is sent by the game.
+- Solo works with `connect-src 'none'`. Multiplayer requires the exact relay origin in the environment’s Code Apps `connect-src` policy. Keep the rest of the default CSP enforced. Packed meshes and tracks decompress from in-memory Blob streams. Module preload is disabled.
+- An iframe needs script execution and its ordinary origin. Pointer lock, fullscreen, popups and top navigation are not required. Development Local Play may separately require Chrome/Edge local-network permission, as documented by Microsoft.
+- Build output is about 7 MiB uncompressed, including the sound bank and Three.js. Sound starts only after a user gesture. The relay does not need the user’s email, Entra ID or score.
 
 `solo/` owns the third-person office and controls. `build.py` packs meshes and animations, reuses models, finishes, Three.js and sounds from `../arsenal/base`, and extracts the workstation, marble and paint changes from `../arsenal/client/main.js`. The solo build does not start the multiplayer client or server. Generated files are ignored.
 

@@ -405,6 +405,7 @@ function frame() {
 
   roomTone();
   if (typeof draw === 'function') draw(dt, _accumulator / STEP);
+  visitors.update(dt);
   shake = Math.max(0, shake - dt);
   const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
   camera.position.x += shakeX;
@@ -419,6 +420,7 @@ wardrobe.init();
 if (typeof resized === 'function') resized();
 enterOffice();
 renderer.setAnimationLoop(frame);
+if (officeAccess) shareOffice(officeAccess);
 </script>
 </body>
 </html>

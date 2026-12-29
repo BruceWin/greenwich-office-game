@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net462</TargetFramework>
+    <AssemblyName>Greenwich.OfficeBroker</AssemblyName>
+    <RootNamespace>Greenwich.OfficeBroker</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Dataverse sandbox join broker for Greenwich Office.</Description>
+    <Authors>Greenwich</Authors>
+    <IncludeSymbols>false</IncludeSymbols>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="JoinOffice.cs" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <Reference Include="System.Runtime.Serialization" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CrmSdk.CoreAssemblies" Version="9.0.2.60" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

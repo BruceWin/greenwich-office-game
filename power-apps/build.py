@@ -60,15 +60,25 @@ before, after = script.split('// GAME_SOURCE')
 source, tail = after.split('</script>')
 files = ('foley plinths marble lift-interior lift-portal greenwich meshes office landing-seat '
          'floor-sign grand-stair collection studio lab club-bay building walk field hip-plate quay wardrobe').split()
+# Microsoft's CLI generates the environment-specific schema when the join API
+# is registered. A fresh checkout remains an offline, self-contained office.
+schema = root / '.power/schemas/appschemas/dataSourcesInfo.ts'
+network = "const officeAccess = null;\n"
+if schema.exists():
+    network = ("import { dataSourcesInfo } from '../.power/schemas/appschemas/dataSourcesInfo.ts';\n"
+               "import { officeAccessFor } from '../access.js';\n"
+               "const officeAccess = officeAccessFor(dataSourcesInfo);\n")
 game = (
     "import {soundAssets,soundMap,soundCodec} from '../../arsenal/base/sound.mjs';\n"
     + "import '../desktop.css';\nimport '../challenges.css';\n"
-    + before + models
+    + network + before + models
     + f"const [patrol,pressClip,turnClip,arrivalClip,attentionClip,braceClip]=await unpack('{packed}').json();\n"
     + (arsenal / 'base/finishes.js').read_text() + (arsenal / 'base/reader.js').read_text()
     + '\n'.join((solo / f'{name}.js').read_text() for name in files)
     + '\n' + materials
     + '\n'.join((root / f'{name}.js').read_text() for name in ('seating', 'challenges', 'desktop'))
+    + '\n' + (solo / 'visitors.js').read_text()
+    + '\n' + (root / 'presence.js').read_text()
     + '\n' + source
 )
 (out / 'game.js').write_text(game)
