@@ -328,6 +328,8 @@ function toggleSound() {
 const $ = id => document.getElementById(id);
 let state = 'playing', shake = 0;
 let _helpFrom = 'playing';
+// Backquote can arrive during the first asynchronous model load.
+let fpsStart = 0, framesShown = 0;
 
 // =============================================================================
 // GAME_SOURCE

@@ -5,6 +5,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 
@@ -12,7 +13,6 @@ namespace Greenwich.OfficeBroker
 {
     public sealed class JoinOffice : IPlugin
     {
-        private const string Audience = "https://mot.webpubsub.azure.com/client/hubs/greenwichOffice";
         private const string Denied = "Greenwich Office join denied or unavailable. Contact the app administrator.";
         private readonly string secureConfiguration;
 
@@ -68,14 +68,15 @@ namespace Greenwich.OfficeBroker
                 }
                 string endpoint, key;
                 if (!settings.TryGetValue("Endpoint", out endpoint) ||
-                    !string.Equals(endpoint.TrimEnd('/'), "https://mot.webpubsub.azure.com", StringComparison.OrdinalIgnoreCase) ||
+                    !Regex.IsMatch(endpoint.ToLowerInvariant(), @"\Ahttps://[a-z][a-z0-9-]{1,61}[a-z0-9]\.webpubsub\.azure\.com/?\z") ||
                     !settings.TryGetValue("AccessKey", out key) || string.IsNullOrWhiteSpace(key))
                     throw new InvalidOperationException();
 
+                var hostPath = endpoint.TrimEnd('/').ToLowerInvariant().Substring("https://".Length) + "/client/hubs/greenwichOffice";
                 var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var payload = new Token
                 {
-                    Audience = Audience,
+                    Audience = "https://" + hostPath,
                     Subject = Guid.NewGuid().ToString("N"),
                     IssuedAt = now,
                     Expires = now + 300,
@@ -87,7 +88,7 @@ namespace Greenwich.OfficeBroker
                 using (var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(key)))
                 {
                     var token = unsigned + "." + Encode(hmac.ComputeHash(Encoding.UTF8.GetBytes(unsigned)));
-                    context.OutputParameters["AccessUrl"] = Audience.Replace("https://", "wss://") + "?access_token=" + token;
+                    context.OutputParameters["AccessUrl"] = "wss://" + hostPath + "?access_token=" + token;
                 }
             }
             catch (Exception)

@@ -8,6 +8,30 @@ Press **E** to wake a Dell and **E** again to use it, standing or seated. Its si
 
 Only the games on the Dell run against a clock. Weave through gates in **Aisle slalom**, deliver packages across three floors in **Parcel relay**, or catch moving targets in **Signal sweep**. Stop at any Dell to end an activity.
 
+## Install in another environment
+
+Open [install.html](install.html) in a browser or open **Configuration** on the imported Greenwich Office solution. Import the managed ZIP, not the source tree. Solo play requires no Azure resource. For multiplayer, the destination administrator must supply the new team, secure step configuration and exact WebSocket policy exception. The installed guide can look up the two IDs without reading or storing a key.
+
+The managed ZIP comes from the solution owner separately. Microsoft includes the originating application and environment IDs in the export. Keep that export private. GitHub’s **Download ZIP** contains source code and cannot be imported into Dataverse.
+
+For a new relay, use [setup-azure.sh](setup-azure.sh) in Azure Cloud Shell (Bash). It previews by default. With `--apply` it registers the provider if necessary, creates a dedicated resource group and requests one Free F1 Web PubSub unit. There is no paid fallback. [grant-relay-admin.sh](grant-relay-admin.sh) is optional and only for a second administrator who needs control of this relay. Players use app sharing and Dataverse team membership, never Azure management roles. Neither script reads a key. Follow the checklist for the commands, verification and the remaining administrator steps.
+
+### Rebuild the managed ZIP
+
+Use the source environment’s unmanaged `GreenwichOffice` solution. Check the current code app is in the solution, update and publish `gw_greenwich/install.html` from this directory as its configuration page, and increment the solution version for updates. Export **Managed** to `source_managed.zip`. Do not export the default solution. The source environment may still run an earlier broker, so include the locally tested package before distributing. From this directory with the Power Platform CLI and .NET 10 SDK:
+
+```sh
+dotnet pack broker/Greenwich.OfficeBroker.csproj -c Release -o broker/artifacts
+dotnet run --project broker/tests/ContractTests.csproj -c Release
+work=$(mktemp -d)
+pac solution unpack --packagetype Managed --zipfile source_managed.zip --folder "$work"
+cmp install.html "$work/WebResources/gw_greenwich/install.html"
+cp broker/artifacts/Greenwich.OfficeBroker.1.0.0.nupkg "$work/pluginpackages/gw_Greenwich.OfficeBroker/package/gw_Greenwich.OfficeBroker.nupkg"
+pac solution pack --packagetype Managed --folder "$work" --zipfile GreenwichOffice_managed.zip
+```
+
+Stop on any failure. Keep both exports outside version control. Check for missing dependencies, verify the files under `CanvasApps/*_CodeAppPackages` against the published build, and inspect the nested NuGet package for the tested assembly. The assembly ships inside the package, not as a loose DLL. Test the result in a different sandbox before rollout. Keep the package identity stable when advancing the solution version.
+
 ## Shared office
 
 Without the Dataverse join API the build runs solo and makes no external requests. With the API configured, the app starts immediately and joins one shared office in the background. Players see each other move, change clothes, sit, scan through doors and wake Dells. The lift, desktop controls, challenges and scores remain personal. Closing or hiding the tab leaves the shared office. Returning reconnects with a fresh pseudonym. If the service is unavailable you can keep playing solo.

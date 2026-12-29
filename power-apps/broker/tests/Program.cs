@@ -59,21 +59,27 @@ internal static class Program
         Deny("missing secure config", s => s.Configuration = null);
         Deny("malformed secure config", s => s.Configuration = "not JSON " + Key);
         Deny("unsecure config cannot substitute", s => { s.Unsecure = s.Configuration; s.Configuration = null; });
-        Deny("wrong endpoint", s => s.Configuration = s.Configuration.Replace("mot.webpubsub", "other.webpubsub"));
+        valid.Configuration = valid.Configuration.Replace("mot.webpubsub.azure.com/", "Office-02.webpubsub.azure.com");
+        valid.Join();
+        ReadAndValidate(valid.Url, "https://office-02.webpubsub.azure.com/client/hubs/greenwichOffice");
+        foreach (var endpoint in new[] { "http://abc.webpubsub.azure.com", "https://abc.webpubsub.azure.com.example.org",
+            "https://a.b.webpubsub.azure.com", "https://abc.webpubsub.azure.com:8080", "https://abc.webpubsub.azure.com/path",
+            "https://user@abc.webpubsub.azure.com", "https://abc.webpubsub.azure.com?redirect=evil" })
+            Deny("invalid endpoint " + endpoint, s => s.Configuration = s.Configuration.Replace("https://mot.webpubsub.azure.com/", endpoint));
         Deny("missing key", s => s.Configuration = s.Configuration.Replace(Key, ""));
         Deny("read failure sanitization", s => s.Service.Setup(x => x.Retrieve(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ColumnSet>()))
             .Throws(new Exception(Key)));
         Console.WriteLine($"PASS: {passed} broker contract checks; actual net462 assembly, synthetic credentials, mocked Dataverse.");
     }
 
-    private static JwtSecurityToken ReadAndValidate(string url)
+    private static JwtSecurityToken ReadAndValidate(string url, string audience = Audience)
     {
-        Check(url.StartsWith("wss://mot.webpubsub.azure.com/client/hubs/greenwichOffice?access_token=", StringComparison.Ordinal), "fixed WebSocket endpoint");
+        Check(url.StartsWith(audience.Replace("https://", "wss://") + "?access_token=", StringComparison.Ordinal), "configured WebSocket endpoint");
         var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
         handler.ValidateToken(url.Split("access_token=")[1], new TokenValidationParameters
         {
             ValidateIssuer = false,
-            ValidAudience = Audience,
+            ValidAudience = audience,
             ValidateAudience = true,
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)),

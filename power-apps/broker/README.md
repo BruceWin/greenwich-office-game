@@ -1,6 +1,6 @@
 # Greenwich Office join broker
 
-`gw_JoinOffice` is an unbound Dataverse **action** with no request parameters and one String response property, `AccessUrl`. It issues a five-minute bearer URL for `wss://mot.webpubsub.azure.com/client/hubs/greenwichOffice`. Every successful call creates a new pseudonymous user ID and joins the same `office` group. No rooms, shifts, Azure requests or Dataverse writes occur in this plug-in.
+`gw_JoinOffice` is an unbound Dataverse **action** with no request parameters and one String response property, `AccessUrl`. It issues a five-minute bearer URL for `wss://<resource>.webpubsub.azure.com/client/hubs/greenwichOffice`. Every successful call creates a new pseudonymous user ID and joins the same `office` group. Use a separate Azure Web PubSub resource for each environment to keep players apart. No rooms, shifts, Azure requests or Dataverse writes occur in this plug-in.
 
 Building this package does not provision Azure, register Dataverse components, change app sharing or configure the environment-wide Code Apps CSP.
 
@@ -41,15 +41,15 @@ Use an approved administrator connection to the **trial** environment, a solutio
 3. Add a Custom API Response Property with Unique Name `AccessUrl`, Type **String**, bound to this API. No logical entity name is needed. Do not attach this plug-in as the API's main-operation handler.
 4. Register exactly one step for message `gw_JoinOffice`, no primary entity, stage **PostOperation (40)**, execution mode **Synchronous**, deployment **Server**, run in context **Calling User**, rank **1**. Do not add filtering attributes or images. Leave unsecure configuration empty and populate **secure configuration** as below. Protect administrative rights to alter steps: this API must permit synchronous processing for Microsoft's workaround, so other privileged step registrations could inspect or replace its output.
 5. Include the package, API, response property and step in the solution. Secure step configuration is environment-specific and does not move in solution exports; re-enter it securely at each approved destination. Protect it using Dataverse administrative access. Never paste real values into source, chat, deployment logs or unsecure configuration.
-6. Configure the Code Apps environment CSP to permit the exact `wss://mot.webpubsub.azure.com` connect origin using the supported Power Platform admin setting. This is an environment-wide change requiring separate approval. No wildcard is needed for the relay. Dataverse calls must use the supported authenticated Code Apps connection, not a resource key embedded in JavaScript.
+6. Configure the Code Apps environment CSP to permit the exact `wss://<resource>.webpubsub.azure.com` connect origin using the supported Power Platform admin setting. This is an environment-wide change requiring separate approval. No wildcard is needed for the relay. Dataverse calls must use the supported authenticated Code Apps connection, not a resource key embedded in JavaScript.
 
 Secure step configuration shape (replace placeholders only in the secure admin field):
 
 ```json
 {
-  "OrganizationId": "<trial WhoAmI OrganizationId>",
+  "OrganizationId": "<target WhoAmI OrganizationId>",
   "OfficeTeamId": "<Greenwich Office Players team GUID>",
-  "ConnectionString": "Endpoint=https://mot.webpubsub.azure.com;AccessKey=<server-only resource access key>;Version=1.0;"
+  "ConnectionString": "Endpoint=https://<resource>.webpubsub.azure.com;AccessKey=<server-only resource access key>;Version=1.0;"
 }
 ```
 

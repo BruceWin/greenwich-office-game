@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Greenwich Office</title>
+<base target="_blank">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf8,#141918);--soft:light-dark(#edf2ef,#202c29);--text:light-dark(#142d29,#f2f6f4);--muted:light-dark(#546861,#afc4bd);--line:light-dark(#ccd8d3,#3b514b);--accent:light-dark(#006859,#72e0c7)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}main{max-width:48rem;margin:auto;padding:2rem 1.25rem 4rem}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;font:600 .76rem ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(2rem,6vw,3.1rem);letter-spacing:-.048em;line-height:1.05;margin:1.6rem 0 .8rem}h2{font-size:1.1rem;line-height:1.4;margin:0}p{margin:.6rem 0;max-width:69ch}h1,h2,strong{font-weight:650}
+a,summary{color:var(--accent);text-underline-offset:3px}summary{cursor:pointer;font-weight:600}section{border-top:1px solid var(--line);padding:1.15rem 0}section p:last-child{margin-bottom:0}
+label{display:flex;align-items:center;gap:.65rem;cursor:pointer}input{height:1.2rem;width:1.2rem;accent-color:var(--accent);margin:0;flex-shrink:0}section:has(input:checked) h2{color:var(--accent)}
+button{cursor:pointer;background:var(--soft);color:var(--text);font:inherit;border:1px solid var(--line);border-radius:.5rem;padding:.55rem 1rem;min-height:44px}button[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+nav{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin:1.4rem 0 1rem}output{margin-left:auto;font-size:.85rem;color:var(--muted)}small,footer{color:var(--muted);font-size:.83rem}code,pre{font: .9em/1.55 ui-monospace,monospace;background:var(--soft);border-radius:.28rem;padding:.1rem .24rem}pre{white-space:pre-wrap;padding:.9rem}details{padding:.8rem 0;border-top:1px solid var(--line)}footer{margin-top:1rem}li+li{margin-top:.4rem}ol{padding-left:1.4rem}
+@media(max-width:480px){main{padding:1.25rem 1rem 3rem}output{width:100%;margin-top:.25rem}header{font-size:.68rem}}
+@media print{button,output,small{display:none}section{break-inside:avoid}main{max-width:none;padding:0}}
+</style>
+</head>
+<body><main>
+<header><span>Greenwich Office</span><span>Power Apps / Dataverse</span></header>
+<h1>Install Greenwich Office</h1>
+<p>Import one managed ZIP to open the office at reception. Solo play needs no Azure service. For a shared office, connect a dedicated Azure Web PubSub resource and choose who can join.</p>
+<nav aria-label="Installation type"><button type="button" id="shared" aria-pressed="true">Shared office</button><button type="button" id="solo" aria-pressed="false">Solo only</button><output aria-live="polite"></output></nav>
+<section><h2><label><input type="checkbox">Prepare the destination</label></h2>
+<p>Use a different environment from the unmanaged source, with a Dataverse database and permission to import plug-ins. Have a Dataverse System Administrator import the solution. Each player needs environment access, a suitable security role such as Basic User and <a href="https://learn.microsoft.com/en-us/power-apps/developer/code-apps/overview">code app use rights</a> such as Power Apps Premium. Check licensing before enabling any paid option.</p>
+<p>In the <a href="https://admin.powerplatform.microsoft.com/">Power Platform admin center</a>, select <strong>Manage → Environments → destination → Settings → Product → Features</strong>. Turn on <strong>Power Apps code apps</strong> and save. Use desktop Edge or Chrome with hardware acceleration and WebGL 2.</p></section>
+<section><h2><label><input type="checkbox">Import the managed solution</label></h2>
+<p>In <a href="https://make.powerapps.com/">Power Apps</a>, check the environment picker. Open <strong>Solutions → Import solution → Browse</strong>. Select the intact <code>GreenwichOffice_…_managed.zip</code>, check the publisher is Greenwich Office, then select <strong>Next → Import</strong>. Wait for success in solution history.</p>
+<p>Confirm the solution contains the Greenwich Office code app, <code>gw_JoinOffice</code> action, <code>AccessUrl</code> response, broker package, processing step and installation page. No developer build, publisher app registration or Azure key is required for import.</p></section>
+<section class="relay"><h2><label><input type="checkbox">Create the Azure Web PubSub relay</label></h2>
+<p>Use one dedicated relay per environment. Every office uses the <code>greenwichOffice</code> hub and <code>office</code> group. Reusing a relay mixes players. No hub event handler, app registration or Azure role for players is needed.</p>
+<p>Ask an Azure administrator with Contributor or equivalent rights on the intended subscription to run this step. The script can register <code>Microsoft.SignalRService</code> and create a resource group. It requests only <strong>Free F1</strong>, with no paid fallback. Check <a href="https://azure.microsoft.com/en-us/pricing/details/web-pubsub/">quotas</a> and confirm local key authentication and client WebSocket access are permitted.</p>
+<p>1. Open <a href="https://shell.azure.com/">Azure Cloud Shell</a> in the right directory. Choose <strong>Bash</strong>, preferably without mounting storage. Alternatively use Bash with Azure CLI, jq and curl, then run <code>az login</code>. List subscriptions and install the Web PubSub extension if missing.</p>
+<pre>az account list --query "[?state=='Enabled'].[name,id,tenantId]" -o table
+az extension add --name webpubsub</pre>
+<p>2. Review <a href="https://github.com/BruceWin/greenwich-office-game/blob/main/power-apps/setup-azure.sh">setup-azure.sh</a>. Upload the supplied script to Cloud Shell or download it below. Check the checksum before running. If it fails, stop and get matching copies of the guide and script.</p>
+<pre>base=https://raw.githubusercontent.com/BruceWin/greenwich-office-game/main/power-apps
+curl -fsSLo setup-azure.sh "$base/setup-azure.sh"
+echo 'b1361c97eae1a858ed140aa3ae775ac5f4072eceb71833e86dfbd6a792f53c0f  setup-azure.sh' | sha256sum -c -</pre>
+<p>3. Paste the subscription ID when prompted, not a key. Choose a globally unique lowercase name starting with a letter, such as <code>greenwich-lab-4821</code>. Change the region below if needed. This first run only previews the target.</p>
+<pre>read -rp 'Subscription ID: ' sub
+read -rp 'New relay name: ' name
+region=northeurope
+bash setup-azure.sh "$sub" "$region" "$name"</pre>
+<p>4. Check the directory, subscription and group <code>rg-greenwich-&lt;name&gt;</code>. If correct, apply the plan in the same shell. Wait for <strong>Verified</strong>. Keep the portal link and <code>connect-src</code> value for the steps below.</p>
+<pre>bash setup-azure.sh "$sub" "$region" "$name" --apply</pre>
+<details><summary>Only if a different person needs to manage the relay</summary>
+<p>Skip this if the Azure administrator can configure the plug-in. A role administrator with role assignment write access can delegate <a href="https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/web-and-mobile#signalrweb-pubsub-contributor">SignalR/Web PubSub Contributor</a> on this relay only. This permits reading keys, modifying and deleting the relay. Never use this for a player.</p>
+<p>In Microsoft Entra ID → Users, open the intended administrator in the Azure directory and copy their <strong>Object ID</strong>. Review <a href="https://github.com/BruceWin/greenwich-office-game/blob/main/power-apps/grant-relay-admin.sh">grant-relay-admin.sh</a>. In the same shell, download and verify it or upload the matching copy.</p>
+<pre>curl -fsSLo grant-relay-admin.sh "$base/grant-relay-admin.sh"
+echo '29f98f6ed4fa3c64a7ba36a1448769018dbbbf0a862919b62d5d322980fbba70  grant-relay-admin.sh' | sha256sum -c -
+read -rp 'Administrator user object ID: ' admin
+bash grant-relay-admin.sh "$sub" "$name" "$admin"</pre>
+<p>Verify the exact user and resource scope before granting access:</p>
+<pre>bash grant-relay-admin.sh "$sub" "$name" "$admin" --apply</pre>
+<p>Check the assignment under the relay’s <strong>Access control (IAM) → Role assignments</strong>. Remove the specific grant there when no longer needed. Allow time for role changes to propagate.</p></details>
+<details><summary>Existing relay or provisioning error?</summary><p>For an existing dedicated service, skip both scripts. In the <a href="https://portal.azure.com/">Azure portal</a>, check it is <a href="https://learn.microsoft.com/en-us/azure/azure-web-pubsub/howto-develop-create-instance">Web PubSub</a>, not Socket.IO, with a public Azure hostname, working client network access and local authentication. Use its host below.</p><p>For a name conflict choose a new name. For a policy, permissions or quota error, stop and ask the subscription administrator. Review any new empty group before cleanup. After a timeout check the resource in the portal, then rerun with the same values. The script checks an existing tagged relay without changing it.</p></details></section>
+<section class="relay"><h2><label><input type="checkbox">Set up the players team</label></h2>
+<p>In destination <strong>Settings → Users + permissions → Teams</strong>, create a non-default <strong>Owner</strong> team named <strong>Greenwich Office Players</strong>. Select its business unit and administrator. Add each approved human account, including testers. Accounts must be enabled and have Read-Write access.</p>
+<p>Use the environment URL from the admin center. Open these paths on that URL while signed in as an administrator. Copy <code>OrganizationId</code> (not the environment ID) and the intended team’s <code>teamid</code>. If names repeat, verify the team in the admin center before continuing.</p>
+<pre>/api/data/v9.2/WhoAmI
+/api/data/v9.2/teams?$select=teamid,name&amp;$filter=name eq 'Greenwich Office Players'</pre>
+<button hidden id="lookup">Look up IDs in this environment</button><p id="status" role="status"></p></section>
+<section class="relay"><h2><label><input type="checkbox">Connect the broker securely</label></h2>
+<p>On Windows, install the <a href="https://learn.microsoft.com/en-us/power-platform/developer/cli/introduction">Power Platform CLI</a> and open Microsoft’s <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/download-tools-nuget">Plug-in Registration Tool</a> with <code>pac tool prt</code>. Connect to the destination, find <strong>Greenwich.OfficeBroker.JoinOffice</strong> and edit the existing <strong>Greenwich Office: gw_JoinOffice</strong> step. Do not register a second step.</p>
+<p>Paste this template into <strong>Secure Configuration</strong>. Replace the placeholders there only. For the last value use the complete connection string from the relay’s <strong>Keys</strong> page. Never paste a key into this guide or the app.</p>
+<pre id="template">{
+  "OrganizationId": "&lt;organization GUID&gt;",
+  "OfficeTeamId": "&lt;team GUID&gt;",
+  "ConnectionString": "&lt;full Azure Web PubSub connection string&gt;"
+}</pre>
+<p>Leave Unsecure Configuration blank. Keep the step enabled, synchronous, PostOperation (40), Calling User and rank 1. Select <strong>Update Step</strong>. The secure values do not travel with the solution.</p></section>
+<section class="relay"><h2><label><input type="checkbox">Allow just the relay host</label></h2>
+<p>This permission applies to <strong>all code apps in the destination</strong>. Get administrator approval first. Under <strong>Settings → Product → Privacy + Security → Content security policy → App</strong>, select the code app policy. Keep enforcement on. In Configure directives, customise <code>connect-src</code> and add the exact origin below, replacing the resource name. Save.</p>
+<pre>wss://&lt;resource-name&gt;.webpubsub.azure.com</pre>
+<p>Preserve existing allowed sources and other directives. Do not add a wildcard, path or key. See <a href="https://learn.microsoft.com/en-us/power-apps/developer/code-apps/how-to/content-security-policy">Microsoft’s policy guide</a> if a tenant policy blocks the change.</p></section>
+<section><h2><label><input type="checkbox">Share and test the imported app</label></h2>
+<p>In the destination’s <strong>Apps</strong> list, select <strong>Greenwich Office → Share</strong>. Give players user access, not co-owner rights. Send the new app’s web link. Sign in as a player, accept the Dataverse prompt if requested and check that reception opens immediately. Walk to a Dell, press E twice and use Escape to return.</p>
+<p class="relay">Sharing and team membership are separate. Open the app with two different team members in two visible windows. Move, sit with R and roll with WASD. Both should see the same movement. Hide one tab and return to test rejoining. A shared user outside the team should play alone.</p>
+<p hidden id="alone">Leave the broker’s secure configuration empty on a fresh installation. A failed join falls back to solo. Choosing this checklist does not disable an already configured service.</p></section>
+<details><summary>What if the app opens but nobody appears?</summary><p>Solo fallback lets the game keep running. Check that both windows remain visible. For a denied join, verify both memberships, the organisation GUID, enabled step and secure values. For a blocked socket, compare the effective code app policy with the Azure host and check network access, key rotation and relay quota. Refresh after changes. Never share socket URLs or raw network logs: they can contain bearer tokens.</p></details>
+<details><summary>Updates, removal and access changes</summary><p>Test a higher managed version in a sandbox first. Back up the destination, import as an update and recheck the secure configuration, policy and sharing. Use Refresh in the player if it offers a newer build. For an import failure, inspect Solutions → History and download the error log privately. Do not uninstall to fix an update.</p><p>To revoke access remove both the app share and team membership. A five-minute join token does not terminate an open socket. To retire an installation, review dependencies and back up before removing the managed solution. Review the team, policy exception and Azure resource separately; uninstall does not remove them.</p></details>
+<footer>These checkboxes track your own checks for this visit. They do not change your environment.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function progress() {
+  const boxes = [...document.querySelectorAll('section:not([hidden]) input')];
+  document.querySelector('output').textContent = `${boxes.filter(b => b.checked).length} of ${boxes.length} checked`;
+}
+function mode() {
+  const solo = location.hash === '#solo';
+  document.querySelectorAll('.relay').forEach(node => node.hidden = solo);
+  $('alone').hidden = !solo;
+  $('solo').setAttribute('aria-pressed', solo);
+  $('shared').setAttribute('aria-pressed', !solo);
+  progress();
+}
+for (const id of ['solo','shared']) $(id).onclick = () => location.hash = id;
+addEventListener('hashchange',mode);
+addEventListener('change',progress);
+mode();
+for (const block of document.querySelectorAll('pre')) {
+  const copy = document.createElement('button');
+  copy.textContent = block.id === 'template' ? 'Copy template' : 'Copy';
+  copy.onclick = async () => {
+    const label = copy.textContent;
+    copy.disabled = true;
+    try {
+      await navigator.clipboard.writeText(block.textContent);
+      copy.textContent = 'Copied';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      copy.textContent = 'Selected · press Ctrl+C';
+    }
+    setTimeout(() => { copy.textContent = label; copy.disabled = false; }, 2200);
+  };
+  block.after(copy);
+}
+const lookup = $('lookup');
+const template = $('template').textContent;
+lookup.hidden = !(location.protocol === 'https:' && /^\/webresources\//i.test(location.pathname));
+lookup.onclick = async () => {
+  lookup.disabled = true;
+  $('template').textContent = template;
+  $('status').textContent = 'Checking this organisation and its owner teams…';
+  try {
+    const read = async path => {
+      const response = await fetch('/api/data/v9.2/' + path, {headers:{Accept:'application/json'}, mode:'same-origin',cache:'no-store'});
+      if (!response.ok) throw Error();
+      return response.json();
+    };
+    const [org,teams] = await Promise.all([read('WhoAmI'), read("teams?$select=teamid&$top=2&$filter=name eq 'Greenwich Office Players' and teamtype eq 0 and isdefault eq false")]);
+    if (teams.value.length !== 1 || teams['@odata.nextLink']) {
+      $('status').textContent = 'Expected one visible owner team with this name. Check membership setup and permissions, then retry.';
+      return;
+    }
+    $('template').textContent = template.replace('<organization GUID>',org.OrganizationId).replace('<team GUID>',teams.value[0].teamid);
+    $('status').textContent = `Filled both IDs below from ${location.hostname}. Confirm this is the intended destination.`;
+  } catch {
+    $('status').textContent = 'Could not read the IDs. Use the two paths above as an administrator.';
+  } finally { lookup.disabled = false; }
+};
+</script></body></html>

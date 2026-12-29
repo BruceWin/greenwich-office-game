@@ -3,7 +3,7 @@ const {sin,cos,PI,hypot,atan2}=Math;
 const stick=new T.Vector2(),vel=new T.Vector2();
 let yaw,pitch,facing,travel,gait,overview,closeUp,drag,elapsed,runLean=0;
 let deskView=0,deskSide=1;
-let jumps=0,verticalSpeed=0,airTime=0,impact=0,boost=0,fpsStart=0,framesShown=0;
+let jumps=0,verticalSpeed=0,airTime=0,impact=0,boost=0;
 let jumpCue=null;
 let leadSide=0,landingIn=0;
 const limits={walk:[2.4,.3,2.5,'m/s'],run:[3.5,2.5,7,'m/s'],jump:[5.6,2,6,'m/s'],gravity:[16,10,30,'m/s²'],lean:[.085,0,.18,'rad']};
