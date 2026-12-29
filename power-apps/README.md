@@ -14,7 +14,9 @@ Open [install.html](install.html) in a browser or open **Configuration** on the 
 
 The managed ZIP comes from the solution owner separately. Microsoft includes the originating application and environment IDs in the export. Keep that export private. GitHub’s **Download ZIP** contains source code and cannot be imported into Dataverse.
 
-For a new relay, use [setup-azure.sh](setup-azure.sh) in Azure Cloud Shell (Bash). It previews by default. With `--apply` it registers the provider if necessary, creates a dedicated resource group and requests one Free F1 Web PubSub unit. There is no paid fallback. [grant-relay-admin.sh](grant-relay-admin.sh) is optional and only for a second administrator who needs control of this relay. Players use app sharing and Dataverse team membership, never Azure management roles. Neither script reads a key. Follow the checklist for the commands, verification and the remaining administrator steps.
+For setup without a command line, follow **Azure portal** in the checklist. It covers provider registration, creating a Free F1 relay, optional administrator access and opening the Windows Plug-in Registration Tool without installing a CLI. Players need app sharing and Dataverse team membership, never Azure management roles.
+
+Alternatively, use [setup-azure.sh](setup-azure.sh) in Azure Cloud Shell (Bash). It previews by default. With `--apply` it registers the provider if necessary, creates a dedicated resource group and requests one Free F1 Web PubSub unit. There is no paid fallback. [grant-relay-admin.sh](grant-relay-admin.sh) is optional and only for a second administrator who needs control of this relay. Neither script reads a key. Follow the checklist for the commands, verification and the remaining administrator steps.
 
 ### Rebuild the managed ZIP
 

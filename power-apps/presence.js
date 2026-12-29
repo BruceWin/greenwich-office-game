@@ -19,10 +19,10 @@ function shareOffice(access) {
   function publish(hello=false){
     if(!joined||socket.readyState!==WebSocket.OPEN||socket.bufferedAmount>4096)return;
     const now=performance.now();
-    for(const [id,peer] of peers)if(now-peer.seen>15000)remove(id);
-    // A new arrival asks everyone for a fresh snapshot. Alone, we need no
-    // motion traffic. Idle peers exchange just one heartbeat in five seconds.
     if(!hello&&!peers.size)return;
+    // If both tabs stalled, each can expire the other on the same tick.
+    // Send one last snapshot before going quiet so they can rediscover each other.
+    for(const [id,peer] of peers)if(now-peer.seen>15000)remove(id);
     const {x,y,z}=player.position;
     const {primary,secondary,accent}=wardrobe.colors;
     const awake=[];
@@ -38,7 +38,7 @@ function shareOffice(access) {
     const chair=active||lastChair;
     if(chair)data.push([chair.id,chair.x,chair.z]);
     const key=JSON.stringify(data);
-    if(key===previous&&now-lastSent<5000)return;
+    if(peers.size&&key===previous&&now-lastSent<5000)return;
     send(data);previous=key;lastSent=now;lastChair=active;
   }
   function receive({fromUserId:id,data}){
