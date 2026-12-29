@@ -1,0 +1,22 @@
+{
+  "name": "greenwich-office-power-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:game": "python3 build.py",
+    "dev": "npm run prepare:game && vite --host 127.0.0.1",
+    "build": "npm run prepare:game && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "pa": "pa"
+  },
+  "dependencies": {
+    "@microsoft/power-apps": "1.7.0"
+  },
+  "devDependencies": {
+    "@microsoft/power-apps-cli": "1.6.0",
+    "@microsoft/power-apps-vite": "1.0.13",
+    "vite": "7.3.8"
+  },
+  "engines": { "node": ">=22.12.0" }
+}

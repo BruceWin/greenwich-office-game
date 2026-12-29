@@ -18,3 +18,8 @@ state.tmp
 order.txt
 *.ndjson
 *.log
+/power-apps/dist/
+/power-apps/generated/
+/power-apps/index.html
+/power-apps/power.config.json
+/power-apps/.power/

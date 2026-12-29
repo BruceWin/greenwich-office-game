@@ -28,3 +28,7 @@ Fork the repository and work on a branch. The browser code is in `arsenal/client
 From `arsenal`, stop the server, rebuild with `python3 -B build.py`, then run `npm test`. Start the game again to try your change. Open a pull request with what changed and how you tested it. Keep room saves, invitations, credentials and personal captures out of commits and issues.
 
 See [asset credits and licence notices](NOTICES.md).
+
+## Single-player Power Apps edition
+
+[Opening Shift](power-apps/README.md) packages the complete solo office as a Microsoft Power Apps code app. Restore a workstation on each floor and return to reception before the clock runs out, or explore without a timer. It runs entirely in the browser, without rooms or a game server. Its separate build does not change public multiplayer.

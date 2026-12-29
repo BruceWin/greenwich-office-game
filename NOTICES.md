@@ -7,3 +7,5 @@ Publishing the source for contributions does not grant a general licence to redi
 - The server uses [ws 8.23.4](vendor/licenses/ws.txt) under the MIT licence.
 
 The game includes baked character and furniture meshes, animation tracks, procedural scenery and exhibits, and an Opus bank of edited Codex Sound cues. The original sound sessions and character reference photos are not included.
+
+The `power-apps/solo` directory contains the existing Greenwich Office solo v38 scene, character meshes and six animation tracks. The Power Apps build reuses the same bundled Three.js library and Opus sound bank under the notices above. Microsoft Power Apps SDK, CLI and Vite plugin dependencies retain the licences distributed with their npm packages.
