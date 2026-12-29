@@ -3,7 +3,7 @@ function fitGrandStair(){
   const rise=half/12,going=(stairStart-landing)/12;
   const marble=honedMarble(8,6),metal=trim.clone(),timber=new T.MeshStandardMaterial({roughness:.36});
   marble.roughness=.34;
-  const glass=glazing.clone();glass.opacity=.13;glass.forceSinglePass=true;
+  const glass=etched.clone(),edgeTint=new T.Color(0x709296);
 
   // One indexed surface per finish, shared by the three stacked runs.
   const surfaces=new Map();
@@ -102,12 +102,12 @@ function fitGrandStair(){
     sweep(metal,champagne,[[-.05,.19],[.05,.19],[.05,.214],[-.05,.214]]);
     for(let i=1;i<path.length;i++){
       const a=path[i-1],b=path[i];
-      face(glass,[a(0,.214),b(0,.214),b(0,1.04),a(0,1.04)],white);
+      face(glass,[a(0,.214),b(0,.214),b(0,1.04),a(0,1.04)],white,[0,0,1,0,1,1,0,1]);
     }
     // Exposed glass edges at the open ends and two butt joints per flight.
     for(const s of [-1,1])for(const k of [0,4,8]){
       const x=spine+s*(offset+radius),z=stairStart-k*going,y=half+s*(12-k)*rise;
-      face(glass,span(x-.011,x+.011,z,y+.214,z,y+1.04),glass.color);
+      face(glass,span(x-.011,x+.011,z,y+.214,z,y+1.04),edgeTint,[0,0,1,0,1,1,0,1]);
     }
     sweep(metal,champagne,[[-.024,1.04],[.024,1.04],[.024,1.064],[-.024,1.064]]);
     sweep(timber,walnut,[[-.028,1.064],[.028,1.064],[.038,1.074],[.038,1.104],

@@ -109,7 +109,6 @@ const wardrobe=await (async()=>{
       if(ready){
         for(const [id,mesh] of joints.entries())if(mesh)mesh.geometry=look.model[id];
         feet.forEach((foot,i)=>Object.assign(foot,look.soles[i],{plant:null,height:Infinity}));
-        $('zone').firstElementChild.textContent=look.name.toUpperCase();
         const next=looks[(looks.indexOf(look)+1)%looks.length];
         $('switch-character').textContent='Switch to '+next.name;
         sync();

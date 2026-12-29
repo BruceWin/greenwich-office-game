@@ -1,6 +1,8 @@
 # Greenwich Office for Power Apps
 
-The office opens directly at reception, with no lobby or shift timer. Explore all four floors at your own pace, visit the riverside through either side of reception or inspect the museum’s collection of everyday objects and home computers.
+The office opens directly at reception, with no lobby or shift timer. Explore all four floors at your own pace, visit the riverside through either open vault entrance or inspect the museum’s collection of British computing and communications technology.
+
+Press **R** near a desk chair to sit, use **WASD** or the arrow keys to roll around the office and press **R** again to stand. The chair stays where you leave it.
 
 Press **E** to wake a Dell and **E** again to use it, standing or seated. Its simulated maker portal accepts mouse clicks or arrow keys and Enter. Appearance offers six characters, twelve looks and three custom colours per look. The browser remembers your choice when storage is available. Escape returns to the office.
 
@@ -12,7 +14,7 @@ Without the Dataverse join API the build runs solo and makes no external request
 
 After registering the [join broker](broker/README.md) and configuring the environment, run `npm run pa -- app add dataverse-api --api-name gw_JoinOffice` in the initialized app before building. The CLI supplies `.power/schemas/appschemas/dataSourcesInfo.ts`. The app calls the action through the Power Apps SDK and uses the short-lived URL in memory. Never put a service key or client URL in Vite variables, the bundle or Git.
 
-Each arrival requests a fresh snapshot. With peers present the app sends changes at most ten times a second, sends a heartbeat every five seconds while idle and removes silent visitors after fifteen seconds. Azure Web PubSub relays client state; it does not referee movement, reserve chairs or persist a world after the last player leaves.
+Each arrival requests a fresh snapshot. With peers present the app sends changes at most ten times a second, sends a heartbeat every five seconds while idle and removes silent visitors after fifteen seconds. Connected players see occupied chairs roll and park. Clients use Azure’s session IDs to settle simultaneous claims and release chairs when riders leave. Azure Web PubSub relays these updates without storing the furniture layout for later arrivals.
 
 ## Build and preview
 

@@ -6,6 +6,7 @@ const caps={...floorCaps,
   K:[[[0,0],[0,5],[11,7],[11,93],[0,95],[0,100],[39,100],[39,95],[28,93],[28,52],[70,93],[60,95],[60,100],[94,100],[94,95],[83,93],[45,56],[90,7],[102,5],[102,0],[74,0],[33,45],[28,41],[28,7],[39,5],[39,0]]],
   M:[[[0,0],[0,5],[11,7],[11,93],[0,95],[0,100],[30,100],[62,26],[93,100],[121,100],[121,95],[110,93],[110,7],[121,5],[121,0],[82,0],[82,5],[93,7],[93,76],[60,0],[54,0],[20,78],[20,7],[31,5],[31,0]]],
   P:[[[0,0],[0,5],[11,7],[11,93],[0,95],[0,100],[44,100],[79,100,79,72],[79,42,42,42],[28,42],[28,7],[41,5],[41,0]],[[28,50],[40,50],[60,50,60,72],[60,92,40,92],[28,92]]],
+  V:[[[0,100],[40,100],[40,95],[29,93],[54,24],[79,93],[68,95],[68,100],[100,100],[100,95],[90,93],[54,-1],[46,-1],[11,93],[0,95]]],
   W:[[[0,100],[37,100],[37,95],[28,93],[51,26],[69,78],[63,93],[54,95],[54,100],[91,100],[91,95],[80,93],[103,26],[125,93],[115,95],[115,100],[145,100],[145,95],[135,93],[102,-1],[95,-1],[73,65],[50,-1],[43,-1],[10,93],[0,95]]],
   Y:[[[0,100],[41,100],[41,95],[30,93],[55,52],[80,93],[70,95],[70,100],[101,100],[101,95],[91,93],[60,43],[60,7],[72,5],[72,0],[31,0],[31,5],[43,7],[43,43],[11,93],[0,95]]],
   X:[[[0,0],[0,5],[11,7],[43,51],[15,93],[4,95],[4,100],[43,100],[43,95],[33,93],[54,62],[77,93],[67,95],[67,100],[99,100],[99,95],[88,93],[60,54],[91,7],[102,5],[102,0],[61,0],[61,5],[72,7],[49,42],[24,7],[35,5],[35,0]]],
@@ -54,20 +55,18 @@ function inscription(name,width){
   return plate;
 }
 
-// Small, recognisable studies rather than a catalogue: each object has a
-// silhouette, working details and its own ceramic, metal or moulded finish.
+// Breakthroughs, with a British perspective. Oversized or room-sized originals
+// are explicitly labelled as studies; all artwork is modelled here.
 function galleryOrdinary(){
   const cream=new T.MeshStandardMaterial({color:0xd7ccaf,roughness:.48,metalness:.03});
   const black=new T.MeshStandardMaterial({color:0x24292b,roughness:.36,metalness:.08});
   const rubber=new T.MeshStandardMaterial({color:0x12191b,roughness:.81});
   const chrome=new T.MeshStandardMaterial({color:0xa5b8b6,roughness:.24,metalness:.82});
   const gold=new T.MeshStandardMaterial({color:0xc69c55,roughness:.32,metalness:.64});
-  const teal=new T.MeshStandardMaterial({color:0x396d68,roughness:.34,metalness:.12});
   const red=new T.MeshStandardMaterial({color:0x9d4936,roughness:.38,metalness:.1});
   const paper=new T.MeshStandardMaterial({color:0xefe5ce,roughness:.86});
   const screen=new T.MeshStandardMaterial({color:0x263e36,roughness:.2,metalness:.1});
   const keycap=new T.MeshStandardMaterial({color:0xb8aa8c,roughness:.61});
-  const aluminium=chrome.clone();aluminium.flatShading=true;
   let object;
   function part(geometry,material,x=0,y=0,z=0){
     const mesh=new T.Mesh(geometry,material);mesh.position.set(x,y,z);object.add(mesh);return mesh;
@@ -86,7 +85,6 @@ function galleryOrdinary(){
     if(material.flatShading){g=g.toNonIndexed();g.computeVertexNormals()}
     return part(front?g.rotateX(PI/2):g,material,x,y,z);
   }
-  function ring(material,x,y,z,r,t){return part(new T.TorusGeometry(r,t,6,48),material,x,y,z)}
   function wire(material,points,r=.004){
     return part(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p))),Math.max(16,points.length*4),r,6,false),material);
   }
@@ -99,6 +97,7 @@ function galleryOrdinary(){
     });
     const face=part(new T.PlaneGeometry(w,d),new T.MeshStandardMaterial({map,roughness:.65}),x,y,z);
     face.rotation.x=-PI/2;
+    return face;
   }
   const items=[];
   function begin(name,date,note,pitch=0,computer=false){object=new T.Group();object.name=name;object.userData={date,note,pitch,computer};items.push(object)}
@@ -152,48 +151,106 @@ function galleryOrdinary(){
   slab(cream,.277,.032,.215,.065,.044,.095,.012);slab(black,.277,.056,.198,.002,.002,.04,.0003);
   wire(cream,[[.277,.027,.17],[.27,.025,.10],[.22,.026,.06],[.19,.026,.015]],.004);
 
-  begin('Moka pot','1933 · Stovetop coffee maker','Steam pressure carries water through ground coffee.');
-  disc(aluminium,0,.108,0,.09,.19,false,.065,8);
-  disc(black,0,.207,0,.069,.014,false,.069,8);
-  disc(aluminium,0,.302,0,.069,.177,false,.104,8);
-  disc(aluminium,0,.399,0,.105,.018,false,.03,8);
-  disc(black,0,.42,0,.021,.034,false,.017,8);
-  wire(black,[[.085,.37,0],[.16,.37,0],[.17,.32,0],[.12,.237,0],[.08,.23,0]],.016);
-  wire(chrome,[[-.07,.29,0],[-.118,.33,0],[-.133,.39,0]],.018);
-  disc(chrome,0,.012,0,.088,.014,false,.088,8);
+  // Manchester's SSEM first ran a stored program on 21 June 1948.
+  // Source: cs.manchester.ac.uk/about/history-and-heritage
+  begin('Manchester Baby','1948 · Manchester · scale study','The first stored-program electronic computer runs code from memory.',.12,true);
+  const rack=new T.MeshStandardMaterial({color:0x697975,roughness:.48,metalness:.55});
+  const valve=new T.MeshStandardMaterial({color:0x9eac99,roughness:.3,metalness:.28});
+  const phosphor=new T.MeshStandardMaterial({color:0x95c79f,roughness:.55});
+  slab(black,0,.023,0,.86,.035,.27,.004);
+  for(let bay=0;bay<4;bay++){
+    const x=(bay-1.5)*.207;
+    for(const side of [-1,1])part(cube,rack,x+side*.094,.323,-.045).scale.set(.014,.59,.19);
+    part(cube,rack,x,.612,-.045).scale.set(.203,.016,.19);
+    for(let row=0;row<6;row++){
+      const y=.093+row*.077;
+      part(cube,black,x,y,-.079).scale.set(.169,.058,.016);
+      part(cube,rack,x,y-.033,-.025).scale.set(.172,.008,.13);
+      if(bay===2&&row>3)continue;
+      for(let col=0;col<4;col++){
+        const u=x+(col-1.5)*.038;
+        disc(black,u,y-.014,-.012,.012,.009,false,.012,10);
+        disc(valve,u,y+.007,-.012,.009,.031,false,.008,10);
+        disc(chrome,u,y+.026,-.012,.008,.006,false,.006,10);
+        wire(gold,[[u,y-.014,.001],[u+.004,y-.025,.016],[u+.012,y-.029,.023]],.0012);
+      }
+    }
+    for(const side of [-1,1])disc(chrome,x+side*.082,.58,.054,.004,.004,true,.004,8);
+  }
+  // Williams-Kilburn cathode-ray storage tube and its dot pattern.
+  part(cube,rack,.1035,.49,.015).scale.set(.17,.14,.065);
+  disc(black,.1035,.49,.056,.063,.022,true,.058,32);
+  disc(screen,.1035,.49,.07,.049,.006,true,.049,32);
+  for(let row=0;row<8;row++)for(let col=0;col<8;col++)if((row*13+col*7)%5<2)
+    disc(phosphor,.076+col*.008,.463+row*.008,.074,.0017,.002,true,.0017,6);
+  part(cube,rack,-.22,.075,.092).scale.set(.32,.055,.105);
+  for(let i=0;i<8;i++){
+    disc(black,-.353+i*.038,.094,.151,.007,.009,true,.007,10);
+    wire(chrome,[[-.353+i*.038,.094,.159],[-.35+i*.038,.105,.165]],.0017);
+  }
+  const babyTitle=badge('SSEM  /  MANCHESTER  /  1948',-.10,.574,.057,.35,.028,'#697975');
+  babyTitle.rotation.x=0;
 
-  begin('Typewriter','1930s · Portable typewriter','Every letter leaves a small physical impression.',.24);
-  feet(.255,.16);slab(teal,0,.076,0,.66,.12,.4,.023);
-  slab(teal,0,.167,-.1,.60,.13,.17,.015);
-  slab(rubber,0,.235,-.116,.55,.043,.05);
-  disc(rubber,0,.233,-.105,.035,.58).rotation.y=PI/2;
-  disc(chrome,0,.234,-.105,.008,.69).rotation.y=PI/2;
-  for(const s of [-1,1]){
-    disc(chrome,s*.31,.234,-.105,.028,.034).rotation.y=PI/2;
-    disc(black,s*.34,.234,-.105,.035,.025).rotation.y=PI/2;
+  // An enlarged, opened ARM1 package, not a fabricated transistor layout.
+  // Sources: Arm's 40-year history; Science Museum object 2014-91/1.
+  begin('Acorn ARM1','1985 · Cambridge · enlarged study','Wilson and Furber make 32-bit RISC computing fast and power-efficient.',.58,true);
+  const ceramic=new T.MeshStandardMaterial({color:0x615769,roughness:.55});
+  const silicon=new T.MeshStandardMaterial({color:0x82777e,roughness:.29,metalness:.65});
+  slab(black,0,.026,0,.58,.035,.48,.006);
+  part(cube,black,0,.087,-.04).scale.set(.20,.09,.15);
+  const chipStart=object.children.length;
+  slab(ceramic,0,.075,-.025,.39,.065,.39,.008);
+  slab(gold,0,.115,-.025,.30,.008,.30,.002);
+  slab(black,0,.122,-.025,.245,.006,.245,.002);
+  slab(silicon,0,.129,-.025,.17,.006,.17,.001);
+  // Four banks of 21 contacts suggest the 84-contact carrier.
+  for(let side=0;side<4;side++)for(let pin=0;pin<21;pin++){
+    const a=side*PI/2,u=(pin-10)*.017;
+    const contact=part(cube,gold,u*cos(a)+.218*sin(a),.063,-.025-u*sin(a)+.218*cos(a));
+    contact.rotation.y=a;contact.scale.set(.009,.007,.061);
+    if(pin%2===0){
+      const lead=wire(gold,[[u*.74,.122,.11],[u*.65,.154,.085],[u*.36,.136,.057]],.0009);
+      lead.geometry.rotateY(a).translate(0,0,-.025);
+    }
   }
-  slab(paper,0,.291,-.143,.36,.13,.003,.001);
-  for(let i=0;i<4;i++)slab(black,-.018,.326-i*.012,-.14,.21-i%2*.035,.002,.002,.0002);
-  for(let row=0;row<4;row++)for(let col=0;col<10;col++){
-    const x=(col-4.5)*.049+(row%2)*.012,y=.14+row*.018,z=.163-row*.064;
-    disc(chrome,x,y,z,.019,.013,false);disc(black,x,y+.008,z,.015,.006,false);
-    slab(cream,x,y+.012,z,.006,.002,.007,.0003);
-  }
-  slab(black,0,.122,.205,.31,.016,.025,.003);
-  wire(chrome,[[-.31,.249,-.1],[-.37,.249,-.1],[-.37,.249,-.02]],.006);
+  // Illustrative silicon blocks and buses, deliberately not a circuit replica.
+  for(let row=0;row<4;row++)for(let col=0;col<5;col++)
+    part(cube,(row+col)%3?gold:chrome,-.063+col*.031,.134,-.081+row*.036).scale.set(.022,.002,.026);
+  for(let i=0;i<9;i++)part(cube,chrome,-.075+i*.019,.137,-.025).scale.set(.0015,.001,.147);
+  disc(gold,-.167,.117,.139,.009,.003,false,.009,12);
+  // Tilt the enlarged package on its museum mount, visible from the aisle.
+  const mount=new T.Matrix4().makeTranslation(0,.14,-.025)
+    .multiply(new T.Matrix4().makeRotationX(.36)).multiply(new T.Matrix4().makeTranslation(0,-.06,.025));
+  for(const mesh of object.children.slice(chipStart))mesh.applyMatrix4(mount);
 
-  begin('Twin lens camera','1930s · Medium format camera','One lens frames the scene. The other records it.');
-  slab(black,0,.213,0,.225,.40,.185,.013);
-  slab(chrome,0,.21,.097,.21,.35,.016);
-  slab(rubber,0,.21,.11,.193,.326,.012);
-  for(const y of [.159,.293]){
-    disc(chrome,0,y,.124,.063,.023);disc(black,0,y,.141,.053,.024);
-    ring(chrome,0,y,.156,.042,.004);disc(screen,0,y,.159,.036,.005);
-    disc(chrome,-.011,y+.013,.163,.008,.002);
-  }
-  slab(black,0,.423,-.02,.20,.034,.14);
-  for(const s of [-1,1]){disc(chrome,s*.125,.28,-.01,.026,.03).rotation.y=PI/2;slab(gold,s*.086,.073,.12,.018,.016,.01)}
-  wire(black,[[-.117,.36,0],[-.16,.14,-.05],[-.13,.022,-.07],[.13,.022,-.07],[.16,.14,-.05],[.117,.36,0]],.009);
+  // Berners-Lee's NeXT computer hosted the first browser and Web server.
+  // Source: home.cern/science/computing/the-birth-of-the-web/short-history-web
+  begin('First Web server','1990 · CERN · scale study','Tim Berners-Lee links hypertext across the Internet: the World Wide Web.',.18,true);
+  feet(.30,.15);
+  slab(black,-.23,.185,-.04,.29,.32,.29,.006);
+  for(let row=0;row<12;row++)part(cube,rubber,-.23,.061+row*.018,.111).scale.set(.252,.005,.005);
+  slab(rubber,-.23,.277,.114,.212,.017,.005,.001);
+  const nextLogo=badge('NeXT',-.23,.204,.118,.096,.05,'#24292b','#e2b65b');nextLogo.rotation.x=0;
+  const warning=badge('SERVER - DO NOT POWER DOWN',-.23,.315,.119,.26,.046,'#efe5ce','#ae3328');warning.rotation.x=0;
+  slab(black,.132,.104,-.035,.13,.17,.12,.007);
+  slab(black,.132,.283,-.035,.37,.29,.21,.012);
+  slab(rubber,.132,.286,.083,.326,.233,.017,.006);
+  const web=canvas(768,512,(c,w,h)=>{
+    c.fillStyle='#ccd1bf';c.fillRect(0,0,w,h);
+    c.fillStyle='#303c38';c.fillRect(0,0,w,44);c.fillStyle='#f4f1de';c.font='24px sans-serif';c.fillText('WorldWideWeb',20,31);
+    c.fillStyle='#202d2a';c.font='bold 42px serif';c.fillText('World Wide Web',30,111);
+    c.font='24px serif';c.fillText('Information sharing through hypertext',30,160);
+    for(const [i,text] of ['What is hypertext?','Getting started','Technical details','Help'].entries()){
+      c.fillStyle='#274987';c.fillText(text,30,220+i*54);c.fillRect(30,225+i*54,c.measureText(text).width,1);
+    }
+    c.fillStyle='#303c38';c.font='22px monospace';c.fillText('info.cern.ch',30,h-22);
+  });
+  part(new T.PlaneGeometry(.29,.196),new T.MeshStandardMaterial({map:web,roughness:.7}),.132,.286,.094);
+  slab(black,.10,.043,.208,.41,.045,.16,.006);
+  for(let row=0;row<4;row++)for(let col=0;col<12;col++)part(cube,keycap,-.075+col*.031,.072,.158+row*.029).scale.set(.025,.008,.022);
+  part(cube,keycap,.10,.072,.269).scale.set(.16,.008,.02);
+  slab(black,.371,.036,.211,.055,.04,.086,.008);
+  wire(black,[[.371,.034,.164],[.35,.026,.09],[.29,.025,.061]],.003);
 
   begin('Transistor radio','1950s · Portable transistor radio','Broadcast sound steps outside the sitting room.');
   feet(.25,.065);slab(red,0,.183,0,.65,.33,.17,.021);
@@ -233,22 +290,36 @@ function galleryOrdinary(){
     slab(mat,.226+i*.015,.09,-.125,.014,.003,.04,.001).rotation.y=-.38;
   }
 
-  begin('Desk fan','1950s · Oscillating desk fan','A small motor makes a summer afternoon bearable.');
-  slab(teal,0,.031,0,.28,.05,.23,.015);
-  disc(teal,0,.152,-.016,.032,.22,false,.025);
-  disc(teal,0,.394,-.046,.08,.14);
-  for(let i=0;i<3;i++){
-    const a=i*PI*2/3;
-    const blade=part(new T.SphereGeometry(1,20,12).scale(.065,.142,.009),gold,.075*sin(a),.394+.075*cos(a),.044);
-    blade.rotation.z=-a+.3;
+  // Baird's 1926 demonstration used mechanical scanning and tonal images.
+  // Source: Science Museum televisor, object 2001-5037/1.
+  begin('Baird televisor','1926 · London · scale study','A spinning lens disc turns moving pictures into electrical signals.',.16,true);
+  const wood=new T.MeshStandardMaterial({color:0x79533a,roughness:.74});
+  slab(wood,0,.062,0,.65,.10,.33,.007);
+  for(const side of [-1,1])for(const x of [-.27,.27])disc(chrome,x,.073,side*.17,.006,.005,true,.006,10);
+  part(cube,black,-.055,.288,-.055).scale.set(.047,.36,.07);
+  // A real pierced disc, with the 30 lenses arranged in a spiral.
+  const wheel=new T.Shape();wheel.absarc(0,0,.231,0,2*PI,false);
+  for(let i=0;i<30;i++){
+    const a=i*2*PI/30,r=.172+i*.00125,u=cos(a)*r,v=sin(a)*r;
+    const hole=new T.Path();hole.absarc(u,v,.007,0,2*PI,true);wheel.holes.push(hole);
   }
-  for(const z of [.005,.081])for(const r of [.10,.155,.211])ring(chrome,0,.394,z,r,.003);
-  for(let i=0;i<24;i++){
-    const a=i*PI/12;
-    wire(chrome,[[.024*sin(a),.394+.024*cos(a),.094],[.21*sin(a),.394+.21*cos(a),.081],[.21*sin(a),.394+.21*cos(a),.005]],.0018);
+  part(new T.ExtrudeGeometry(wheel,{depth:.009,bevelEnabled:false,curveSegments:32}),wood,-.055,.36,.008);
+  for(let i=0;i<30;i++){
+    const a=i*2*PI/30,r=.172+i*.00125;
+    disc(chrome,-.055+cos(a)*r,.36+sin(a)*r,.023,.006,.006,true,.006,10);
   }
-  disc(teal,0,.394,.101,.032,.02);disc(gold,0,.394,.113,.017,.004);
-  slab(cream,.07,.062,.06,.036,.012,.025,.003);
+  disc(chrome,-.055,.36,.033,.035,.025,true,.035,24);
+  disc(black,-.055,.36,.049,.014,.01,true,.014,16);
+  disc(black,.199,.153,-.037,.049,.14,true,.049,24);
+  disc(chrome,.199,.153,.039,.046,.009,true,.046,24);
+  disc(gold,.199,.153,.052,.022,.015,true,.022,16);
+  // Belt drive, detector housing and terminals make the apparatus legible.
+  wire(rubber,[[-.055,.389,.039],[.216,.177,.059],[.219,.137,.059],[-.055,.331,.039],[-.085,.36,.039],[-.055,.389,.039]],.003);
+  slab(black,-.20,.178,.079,.094,.09,.07,.005);
+  disc(gold,-.20,.18,.122,.027,.017,true,.027,16);
+  for(const x of [.21,.26]){disc(black,x,.124,.11,.009,.019,false,.009,12);disc(gold,x,.137,.11,.008,.006,false,.008,12)}
+  wire(red,[[.21,.14,.11],[.28,.20,.08],[.26,.22,-.03]],.0024);
+  const bairdTitle=badge('BAIRD  /  MECHANICAL TELEVISION',0,.068,.174,.50,.042,'#79533a','#efdfbb');bairdTitle.rotation.x=0;
 
   // The Sinclair trail adds a generation per floor. Keep the membrane,
   // rubber-key and full-travel keyboards distinct, not just recoloured.
@@ -386,7 +457,7 @@ function fitCollection(index){
     const texture=canvas(small?1024:1536,192,(c,cw,ch)=>{
       c.fillStyle='#e5dbc3';c.fillRect(0,0,cw,ch);
       c.fillStyle='#254b47';c.font='600 22px sans-serif';c.textAlign='center';
-      c.fillText('MUSEUM OF ORDINARY THINGS',cw/2,34);
+      c.fillText('BREAKTHROUGHS · A BRITISH PERSPECTIVE',cw/2,34);
       c.fillStyle='#202a25';c.font='500 34px sans-serif';c.fillText(model.userData.date,cw/2,83);
       c.font='32px Georgia,serif';
       const words=model.userData.note.split(' '),lines=[''];

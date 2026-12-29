@@ -813,7 +813,7 @@ function update(dt){
     seating.step(dt);elapsed+=dt;
     if(seating.ready){
       if(wasPressed('interact'))useDesk();
-      else if(wasPressed('jump')||isHeld('up')||isHeld('down')||isHeld('left')||isHeld('right'))seating.stand();
+      else if(wasPressed('jump'))seating.stand();
     }
     return;
   }

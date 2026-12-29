@@ -31,11 +31,7 @@ const visitors=(()=>{
       mesh.matrixWorldNeedsUpdate=true;
     }
     if(sit>.0001){
-      let seatHeight=.553,distance=.8**2;
-      for(const seat of seating.seats)if(seat.level===peer.level){
-        const gap=(seat.x-peer.target.x)**2+(seat.z-peer.target.z)**2;
-        if(gap<distance){seatHeight=seat.height;distance=gap}
-      }
+      const seatHeight=peer.chair?.height??.553;
       const pelvis=parts[27].geometry;if(!pelvis.boundingBox)pelvis.computeBoundingBox();
       const drop=(seatHeight+.008-pelvis.boundingBox.min.y)*sit;
       for(const mesh of parts)if(mesh)mesh.matrix.elements[13]+=drop;
@@ -82,6 +78,13 @@ const visitors=(()=>{
         Object.assign(peer,{rig,pass,appearance});
       }
       peer.target.set(snapshot.x,snapshot.y,snapshot.z);
+      peer.chair=snapshot.chair;
+      // Once seated, move the rider with the chair rather than letting the
+      // walking interpolation drag them behind it. Keep sit/stand transitions.
+      if(peer.chair&&Math.hypot(snapshot.x-peer.chair.x,snapshot.z-peer.chair.z)<.01){
+        peer.position.set(peer.chair.x,snapshot.y,peer.chair.z);
+        peer.target.copy(peer.position);
+      }
       if(peer.level!==snapshot.level||peer.position.distanceToSquared(peer.target)>36){
         peer.position.copy(peer.target);peer.facing=snapshot.facing;peer.phase=peer.gait=0;
         peer.sit=snapshot.seated===true?1:0;
@@ -96,7 +99,6 @@ const visitors=(()=>{
       const peer=peers.get(id);if(!peer)return false;
       peer.pass.dispose();peer.rig.dispose();peers.delete(id);return true;
     },
-    clear(){for(const id of peers.keys())api.remove(id)},
     update(dt){
       if(!Number.isFinite(dt)||dt<0)return;
       dt=Math.min(dt,.1);const blend=1-Math.exp(-12*dt);

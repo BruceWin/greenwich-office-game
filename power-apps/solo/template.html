@@ -22,14 +22,13 @@
   [hidden],body:not(.playing) #challenge{display:none!important}
   button{font:inherit;cursor:pointer;min-height:42px;padding:0 15px;border:1px solid color-mix(in srgb,var(--foreground) 35%,transparent);border-radius:6px;color:var(--foreground);background:color-mix(in srgb,var(--background) 91%,transparent)}
   button:hover,button:focus-visible{border-color:var(--accent)}
-  #zone small{font:600 11px/1.4 monospace;letter-spacing:.14em;color:var(--accent)}
+  #paused{pointer-events:auto}
   #paused p,#help table{font-size:14px;line-height:1.6}
   #paused h1{font-size:clamp(28px,4vw,52px);letter-spacing:-.02em}
   #help h1{font-size:32px}
   #panel{position:fixed;inset:14px 16px auto;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;gap:8px}
-  #zone{border-radius:6px;background:color-mix(in srgb,var(--background) 90%,transparent);padding:9px 13px;font-weight:600}#zone small{display:block;font-size:10px;margin-bottom:2px}
   #fps{background:color-mix(in srgb,var(--background) 86%,transparent);color:var(--foreground);font:600 12px/1.4 monospace;font-variant-numeric:tabular-nums;border-radius:5px;padding:7px 10px}
-  #pause{pointer-events:auto;margin-left:auto;background:#172326e8}
+  #pause{pointer-events:auto;margin-left:auto;background:#14222699;min-height:32px;font-size:12px;padding:0 12px}
   #location,#destinations{position:fixed;left:50%;transform:translateX(-50%);white-space:nowrap;background:#1d2225ed;color:#fff5df;border:1px solid #b89d7259;border-radius:6px;padding:8px 12px;font-size:13px}
   #location{top:14px;font-weight:600;letter-spacing:.045em;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
   #destinations{top:58px;display:flex;gap:7px;pointer-events:auto}
@@ -39,7 +38,7 @@
   }
   #destinations button{min-width:46px;min-height:46px;background:#40372f;color:#ffefd3;font-weight:600;border-color:#baa078}
   #destinations button:disabled{background:#d2b788;color:#201c16}
-  @media(max-width:640px){#location{top:12px;font-size:11px;padding:7px;max-width:60vw}#zone{display:none}#destinations{top:54px}}
+  @media(max-width:640px){#location{top:12px;font-size:11px;padding:7px;max-width:60vw}#destinations{top:54px}}
   #terminal{box-sizing:border-box;position:fixed;inset:12px auto auto 12px;margin:0;width:min(520px,100vw - 24px);max-height:calc(100dvh - 24px);padding:16px;background:color-mix(in srgb,var(--background) 97%,transparent);color:var(--foreground);border:1px solid var(--muted);border-radius:8px;font:14px/1.5 monospace;touch-action:pan-y;user-select:text}
   #terminal::backdrop{background:color-mix(in srgb,var(--background) 30%,transparent)}
   #terminal header,#terminal form{display:flex;align-items:center;gap:10px;color:var(--accent)}
@@ -51,15 +50,19 @@
   #help p{font-size:14px}
   #pad{position:fixed;bottom:23px;left:24px;width:106px;height:106px;display:none;border-radius:50%;background:color-mix(in srgb,var(--background) 55%,transparent);border:1px solid var(--foreground);touch-action:none;pointer-events:auto}
   #pad span{display:block;width:42px;height:42px;background:var(--foreground);border-radius:100%;margin:32px;pointer-events:none}
-  #use-desk,#seat{position:fixed;right:24px;bottom:24px;min-height:48px;pointer-events:auto}
-  #panel:has(#use-desk:not([hidden])) #seat{bottom:80px}
+  #hints{position:fixed;right:16px;bottom:16px;display:flex;align-items:flex-end;flex-direction:column;gap:6px}
+  #use-desk,#seat,#tip{background:#142226aa;border:1px solid #ffffff28;color:#fffcf2;font-size:12px;border-radius:6px;padding:7px 10px;text-shadow:0 1px 2px #0007}
+  #use-desk,#seat{min-height:32px;pointer-events:auto}
+  #use-desk:is(:hover,:focus-visible),#seat:is(:hover,:focus-visible){background:#142226e6;border-color:var(--accent)}
+  #tip{font-size:11px;line-height:1.6;text-align:right;background:#14222694}
+  #tip kbd{display:inline-block;font:bold 20px/14px monospace;color:white;border:1px solid #ffffff80;border-radius:3px;padding:1px 2px 0;vertical-align:middle}
+  #hints:has(:not([hidden]):is(#use-desk,#seat,#challenge)) #tip{display:none}
   #turn-controls{position:fixed;right:16px;bottom:90px;display:none;gap:6px;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end;width:168px}
   #turn-controls button{font-size:12px;min-height:44px;padding:0 12px}
   #turn-controls #jump{width:100%;background:color-mix(in srgb,var(--background) 86%,var(--accent));font-size:14px}
-  #tip{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--background) 87%,transparent);padding:8px 13px;border-radius:5px;white-space:nowrap;font-size:11px;max-width:80vw;text-align:center}
   #paused button{margin:4px 0}
   .touch{display:none} @media(pointer:coarse){#pad,.touch{display:block}#turn-controls{display:flex}.keys,#tip{display:none}}
-  @media(pointer:coarse){#zone{display:none}#pause,#switch-character,#terminal button{min-height:44px}}
+  @media(pointer:coarse){#pause,#switch-character,#terminal button,#seat,#use-desk{min-height:44px}#turn-controls{bottom:122px}}
   @media(max-width:640px){#panel{inset:8px 8px auto}.screen h1{font-size:30px}.screen>div{padding:14px}#help table{border-spacing:6px}#terminal{font-size:12px}}
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
@@ -68,11 +71,15 @@
 <script src="../three.min.js"></script>
 </head>
 <body>
-<div id="panel" hidden><div id="zone"><small>KESTREL &nbsp; / &nbsp; 06</small></div>
+<div id="panel" hidden>
 <span id="location" hidden></span><div id="destinations" role="group" aria-label="Lift destinations" hidden></div>
 <button id="pause" aria-keyshortcuts="P">Menu</button><span id="fps" hidden>… FPS</span>
+<div id="hints">
+<div id="tip">E interact · R sit · Shift run<br>Space jump ×2 · F plan · C close-up · <kbd>`</kbd> FPS</div>
 <button id="seat" aria-keyshortcuts="R" hidden>R · Sit</button>
-<div id="pad" aria-label="Walk"><span></span></div><div id="turn-controls"><button id="turn-left" aria-keyshortcuts="Z">Turn left</button><button id="turn-right" aria-keyshortcuts="X">Turn right</button><button id="jump" aria-keyshortcuts="Space">Jump</button></div><button id="use-desk" aria-keyshortcuts="E" hidden><span class="keys">E · </span><span id="use-label">Wake Dell</span></button><div id="tip">E interact · R sit · Shift run · Space jump ×2 · F plan · C close-up · ` FPS</div></div>
+<button id="use-desk" aria-keyshortcuts="E" hidden><span class="keys">E · </span><span id="use-label">Wake Dell</span></button>
+</div>
+<div id="pad" aria-label="Walk"><span></span></div><div id="turn-controls"><button id="turn-left" aria-keyshortcuts="Z">Turn left</button><button id="turn-right" aria-keyshortcuts="X">Turn right</button><button id="jump" aria-keyshortcuts="Space">Jump</button></div></div>
 
 <dialog id="terminal" aria-labelledby="terminal-title">
   <header><strong id="terminal-title">Greenwich Office / Debug terminal</strong><button id="terminal-close">Close</button></header>
@@ -81,7 +88,7 @@
 </dialog>
 
 <div id="paused" class="screen"><div>
-  <h1>PAUSED</h1>
+  <h1>MENU</h1>
   <button id="resume">Resume</button> <button id="restart">Return to entrance</button>
   <p><button id="switch-character" aria-keyshortcuts="V">Switch to Bryce Home</button></p>
   <p><button id="plan">Floor plan</button> <button id="view">Close up</button></p>
@@ -94,7 +101,7 @@
 <div id="help" class="screen"><div>
   <h1>CONTROLS</h1>
   <table>
-    <tr><td class="key">WASD / arrows</td><td>Walk · Shift to run</td></tr>
+    <tr><td class="key">WASD / arrows</td><td>Walk or roll your desk chair · Shift to run</td></tr>
     <tr><td class="key">V</td><td>Cycle looks or customise at a Dell</td></tr>
     <tr><td class="key">R</td><td>Sit or stand</td></tr>
     <tr><td class="key">Drag</td><td>Look around</td></tr>
@@ -105,7 +112,7 @@
     <tr><td class="key">E</td><td>Scan at the glass doors, call the lift or use a Dell</td></tr>
     <tr><td class="key">Tap / E</td><td>Inspect exhibits, pour espresso or print. Tap a statue to focus, then pinch or scroll to zoom. Walk away to return.</td></tr>
     <tr><td class="key">G / 1 / 2 / 3</td><td>Choose a floor inside the lift</td></tr>
-    <tr><td class="key">Esc / P</td><td>Pause or resume</td></tr>
+    <tr><td class="key">Esc / P</td><td>Open or close the menu</td></tr>
     <tr><td class="key">M</td><td>Sound on or off</td></tr>
     <tr><td class="key">?</td><td>This help</td></tr>
   </table>
@@ -337,6 +344,10 @@ function show(next) {
   for (const id of ['paused', 'help']) $(id).classList.toggle('show', id === next);
 }
 
+$('paused').onclick=event=>{
+  if(event.target===event.currentTarget&&!renderer.getContext().isContextLost())show('playing');
+};
+
 function enterOffice() {
   stopCue();
   seating.reset();
@@ -367,7 +378,7 @@ surface.addEventListener('webglcontextlost',event=>{
   $('paused').querySelector('h1').textContent='Graphics paused';
 });
 surface.addEventListener('webglcontextrestored',()=>{
-  $('paused').querySelector('h1').textContent='PAUSED';
+  $('paused').querySelector('h1').textContent='MENU';
 });
 
 // The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.

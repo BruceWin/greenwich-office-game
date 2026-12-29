@@ -11,7 +11,19 @@ const storey=4.4,half=storey/2,stairStart=19.2,landing=14.7,spine=10.5;
 const carrier=new T.Group(),stairs=new T.Group(),entry=new T.Group(),liftFront=new T.Group(),car=new T.Group();
 const gate={open:0,hold:0,leaves:[]},lift={open:0,hold:0,leaves:[],at:0,to:null,riding:false};
 let level=0,flight=null,hallFloor;
-const glazing=new T.MeshStandardMaterial({color:0x9bc8cb,transparent:true,opacity:.16,depthWrite:false,roughness:.09,metalness:.18,side:T.DoubleSide});
+// Etched laminate writes depth. A baked wash gives it a diffuse glow
+// without sampling the floor or the room behind the pane.
+const etched=new T.MeshBasicMaterial({side:T.DoubleSide,map:canvas(256,256,(ctx,w,h)=>{
+  const wash=ctx.createLinearGradient(0,0,0,h);
+  for(const [y,tint] of [[0,'#bfd4d3'],[.04,'#d8e5df'],[.34,'#c0d5d2'],[.92,'#90aeaf'],[1,'#749498']])wash.addColorStop(y,tint);
+  ctx.fillStyle=wash;ctx.fillRect(0,0,w,h);
+  const panel=ctx.getImageData(0,0,w,h);
+  for(let i=0;i<panel.data.length;i+=4){
+    const grain=4*Math.sin(i*i);
+    for(let c=0;c<3;c++)panel.data[i+c]+=grain;
+  }
+  ctx.putImageData(panel,0,0);
+})});
 const trim=new T.MeshStandardMaterial({roughness:.29,metalness:.54}),lamp=new T.MeshBasicMaterial({color:0xffe5b1});
 
 function projectBay(x,z,index,plant){
@@ -77,16 +89,18 @@ function fitEntrance(){
   const edge=new T.Color(0x396e62),silver=new T.Color(0xc7d2c9);
   // One optical surface per pane. The cut edges carry the deeper green
   // of a 12 mm laminate, without stacking two alpha passes over the office.
-  const clear=glazing.clone();clear.color.setHex(0xb5d0cb);clear.opacity=.22;clear.forceSinglePass=true;
+  const clear=new T.MeshStandardMaterial({color:0xb5d0cb,transparent:true,opacity:.22,depthWrite:false,roughness:.09,metalness:.18,side:T.DoubleSide,forceSinglePass:true});
   const lozenge=plane.clone().rotateZ(PI/4);
   const frost=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.84});
   function pane(parent,x,y,z,w,h,n){
-    instance(parent,plane,clear,x,y,z,w,h,1,white);
+    const stair=x>=8;
+    instance(parent,plane,etched,x,stair?y:y-h/4,z,w,stair?h:h/2,1,white);
+    if(!stair)instance(parent,plane,clear,x,y+h/4,z,w,h/2,1,white);
     for(const side of [-1,1])box(x+side*(w/2-.004),y,z,.008,h,.012,edge,parent,trim);
     // Two eye lines of ceramic frit. Each run stops short of the fittings.
-    for(const line of [.915,1.515])for(let i=-n;i<=n;i++){
+    for(const line of [1.18,1.84])for(let i=-n;i<=n;i++){
       const size=i%2?.014:.023;
-      instance(parent,lozenge,frost,x+i*.105,line,z+.006,size,size*1.45,1,silver);
+      for(const side of [-1,1])instance(parent,lozenge,frost,x+i*.105,line,z+side*.006,size,size*1.45,1,silver);
     }
   }
 
@@ -222,7 +236,7 @@ function buildHall(){
   fitCabin(car);
   fitLiftPortal();
   block(-12.42,12.29,2.96,.47,4);
-  box(8,2,15.6,.045,4,7.2,white,scene,glazing);
+  instance(scene,plane,etched,8,2,15.6,7.2,4,1,white,PI/2);
   for(const z of [12,14.4,16.8,19.2])box(8,2,z,.065,4,.075,bronze,scene,trim);
   fitGrandStair();
   for(const [n,info] of directory.entries()){
@@ -313,11 +327,15 @@ function resetStairCamera(){
 }
 function clipStairCamera(x,y,z){
   resetStairCamera();
-  const p=player.position,baseFov=camera.fov;
-  if(p.x<7.55||p.x>13.5||p.z<12||p.z>stairStart+4.65)return;
+  const baseFov=camera.fov;
+  const nearStairs=x>=7.55&&x<=13.5&&z>=12&&z<=stairStart+4.65;
+  const nearVault=level===0&&Math.abs(x)>8.8&&z>10.1;
+  if(!nearStairs&&!nearVault&&(x<3.3||z<7.3||z>24))return;
   if(!stairCamera){
     const material=new T.MeshBasicMaterial({side:T.DoubleSide});
-    stairCamera={fov:baseFov,ray:new T.Raycaster(),direction:new T.Vector3(),floors:[hallFloor,officeFloor].map(floor=>{
+    stairCamera={fov:baseFov,ray:new T.Raycaster(),direction:new T.Vector3(),
+      screen:new T.Box3(new T.Vector3(7.98,-storey,12),new T.Vector3(8.02,2*storey,stairStart)),
+      floors:[hallFloor,officeFloor].map(floor=>{
       const mesh=floor.clone();mesh.material=material;return mesh;
     })};
   }
@@ -326,17 +344,21 @@ function clipStairCamera(x,y,z){
   direction.copy(camera.position).sub(ray.ray.origin);
   const distance=direction.length();
   ray.ray.direction.copy(direction).normalize();ray.near=.06;ray.far=distance;
-  stairs.updateWorldMatrix(true,true);
   let stop=distance;
-  for(const hit of ray.intersectObject(stairs,true)){
-    if(!hit.object.material.transparent)stop=Math.min(stop,hit.distance-.18);
+  if(ray.ray.intersectBox(stairCamera.screen,direction))stop=Math.min(stop,direction.distanceTo(ray.ray.origin)-.18);
+  if(nearVault)for(const leaf of vaultLeaves){
+    if(ray.ray.intersectBox(leaf.bounds,direction))stop=Math.min(stop,direction.distanceTo(ray.ray.origin)-.18);
   }
-  // Test the physical slabs even when the neighboring room is culled.
-  // Floors and ceilings share the stair cut, leaving the well itself open.
-  for(let n=0;n<directory.length;n++)for(const top of [0,4])for(const floor of floors){
-    floor.position.y=(n-level)*storey+top;floor.updateMatrixWorld(true);
-    const hit=ray.intersectObject(floor)[0];
-    if(hit)stop=Math.min(stop,hit.distance-.18);
+  if(nearStairs){
+    stairs.updateWorldMatrix(true,true);
+    const first=ray.intersectObject(stairs,true)[0];
+    if(first)stop=Math.min(stop,first.distance-.18);
+    // Test the physical slabs even when the neighboring room is culled.
+    for(let n=0;n<directory.length;n++)for(const top of [0,4])for(const floor of floors){
+      floor.position.y=(n-level)*storey+top;floor.updateMatrixWorld(true);
+      const hit=ray.intersectObject(floor)[0];
+      if(hit)stop=Math.min(stop,hit.distance-.18);
+    }
   }
   if(stop<distance)camera.position.copy(ray.ray.at(Math.max(.12,stop),direction));
   // A shortened orbit still needs room for the whole standing character.

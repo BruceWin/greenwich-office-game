@@ -1,5 +1,6 @@
 const QUAY_DOORS=[{x:-14,start:16,end:28},{x:14,start:20,end:28}];
 const quayDoors=new T.Group(),upperBays=new T.Group(),cornices=new T.Group();
+const vaultLeaves=[];
 
 // Keep the paving UVs and its baked bench shadows, without a second floor
 // beneath the marble. The original quay mesh is scaled to 48 × 60 metres.
@@ -57,18 +58,77 @@ const frit=new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.Dou
 })});
 frit.map.wrapS=T.RepeatWrapping;frit.map.repeat.x=8;
 function exteriorPanes(wall,centre,width,bottom,top){
-  instance(wall,plane,facadeGlass,centre,(top+bottom)/2,0,width,top-bottom,1,white);
+  const halfHeight=(top-bottom)/2,mid=bottom+halfHeight;
+  // The east stairwell fills the first eight metres of the gallery wall.
+  const stair=wall.position.x===14&&centre-width/2===12?8:0;
+  if(stair)instance(wall,plane,etched,16,mid,0,stair,top-bottom,1,white);
+  if(width>stair){
+    instance(wall,plane,etched,centre+stair/2,bottom+halfHeight/2,0,width-stair,halfHeight,1,white);
+    instance(wall,plane,facadeGlass,centre+stair/2,mid+halfHeight/2,0,width-stair,halfHeight,1,white);
+  }
   box(centre,(4.13+top)/2,0,width,4.13-top,.10,bronze,wall,trim);
   for(let x=centre-width/2+1;x<centre+width/2;x+=2){
-    for(const y of [.94,1.77])instance(wall,plane,frit,x,y,.008,1.88,.059,1,white);
+    for(const y of [1.25,2.09])for(const side of [-1,1])instance(wall,plane,frit,x,y,side*.008,1.88,.059,1,white);
   }
+}
+
+// Build one solid leaf per opening width, then mirror it onto the second
+// hinge. The latch edge faces the quay. All the hardware shares one draw.
+function vaultLeaf(width){
+  const frame=new T.Group(),half=width/2;
+  const gunmetal=new T.Color(0x384751),plate=new T.Color(0x71818a),polished=new T.Color(0xd4d7ce);
+  const rubber=new T.Color(0x131f26),wheel=new T.Color(0xc45a2c);
+  function part(shape,tint,x,y,z,w,h,d){
+    const m=put(frame,shape,{color:tint,metalness:tint===rubber?.08:.68,roughness:tint===polished?.23:.44},x,y,z);
+    m.scale.set(w,h,d);return m;
+  }
+  const disc=new T.CylinderGeometry(.5,.5,1,32).rotateX(PI/2);
+  const nut=new T.CylinderGeometry(.5,.5,1,6).rotateX(PI/2);
+  part(cube,gunmetal,0,0,0,width,3.36,.66);
+  for(const s of [-1,1]){
+    part(cube,rubber,0,0,s*.338,width-.18,3.18,.03);
+    part(cube,plate,0,0,s*.36,width-.25,3.11,.045);
+    part(cube,gunmetal,0,0,s*.39,width-.56,2.8,.027);
+    for(const y of [-1.47,1.47])for(let j=0;j<=8;j++){
+      part(nut,polished,(width-.46)*(j/8-.5),y,s*.395,.068,.068,.04);
+    }
+    for(const end of [-1,1]){
+      part(cube,plate,end*(half-.48),0,s*.44,.17,2.8,.105);
+      for(const y of [-1.13,0,1.13])part(nut,polished,end*(half-.48),y,s*.505,.095,.095,.045);
+    }
+    // Locking rods disappear behind the central gearbox and keeper bars.
+    for(const y of [-.88,.88]){
+      part(cylinder,polished,0,y,s*.465,.09,width-.65,.09).rotation.z=PI/2;
+      for(const x of [-.55,.55])part(cube,plate,x,y,s*.47,.17,.27,.17);
+    }
+    part(cube,plate,0,0,s*.445,.87,2.14,.096);
+    for(const [z,r,d,c] of [[.5,1.34,.09,rubber],[.56,1.23,.09,polished],[.62,1.11,.08,gunmetal],[.72,.28,.18,polished]]){
+      part(disc,c,0,0,s*z,r,r,d);
+    }
+    for(let j=0;j<12;j++)part(nut,polished,.49*cos(j*PI/6),.49*sin(j*PI/6),s*.68,.065,.065,.045);
+    for(let j=0;j<3;j++)part(cube,wheel,0,0,s*.8,1.54,.064,.067).rotation.z=j*PI/3;
+    part(new T.TorusGeometry(.77,.058,8,48),wheel,0,0,s*.8,1,1,1);
+    part(disc,polished,0,0,s*.82,.255,.255,.11);
+    part(nut,gunmetal,0,0,s*.89,.145,.145,.055);
+  }
+  for(const y of [-1.22,0,1.22]){
+    part(cylinder,gunmetal,-half,y,0,.54,.78,.54);
+    for(const dy of [-.31,.31])part(cylinder,polished,-half,y+dy,0,.57,.09,.57);
+  }
+  for(let i=-2;i<=2;i++){
+    part(cylinder,rubber,half,i*.585,0,.4,.04,.4).rotation.z=PI/2;
+    part(cylinder,polished,half+.065,i*.585,0,.31,.13,.31).rotation.z=PI/2;
+  }
+  // Submit the wheel and hardware before the broad backing plates so
+  // covered fragments fail the depth test on close approaches.
+  frame.children.reverse();
+  return caseGeometry(frame);
 }
 
 function fitQuay(curtain){
   const satin=brass.clone().lerp(stone,.44),seal=new T.Color(0x211c18),edge=new T.Color(0x376964);
-  const leaf=new T.MeshBasicMaterial({color:0x95b8b6,transparent:true,opacity:.24,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
-  const sill=plane.clone().rotateX(-PI/2),inlay=trim.clone();
-  inlay.polygonOffset=true;inlay.polygonOffsetUnits=-2;
+  const iron=new T.Color(0x37444b),nickel=new T.Color(0xadb7b9);
+  const armour=new T.MeshPhongMaterial({vertexColors:true,specular:0x525e61,shininess:32});
   for(const {x,start,end} of QUAY_DOORS){
     const side=Math.sign(x),centre=side*(start+end)/2,width=end-start;
     const wall=new T.Group(),upper=new T.Group();
@@ -87,39 +147,25 @@ function fitQuay(curtain){
       rail(mid,.06,0,b-a,.12,.16,bronze);
       rail(mid,.124,0,b-a,.008,.17,satin);
     }
-    instance(wall,plane,facadeGlass,centre,3.77,0,width,.46,1,white);
-    rail(centre,4.065,0,width,.13,.1,bronze);
-    for(let z=start+2;z<end;z+=2)rail(side*z,3.77,0,.048,.46,.08,bronze);
-
-    // Telescopic leaves park outside the clear opening on both banks.
-    const count=Math.ceil(width/3),span=width+4;
-    rail(centre,3.47,.14,span,.14,.46,bronze);
-    for(const v of [-.093,.373])rail(centre,3.436,v,span,.016,.01,satin);
-    let previous=-.09;
-    for(let i=0;i<count;i++){
-      const v=.096+i*.068;
-      instance(wall,sill,inlay,centre,0,(previous+v-.01)/2,span,1,v-.01-previous,satin);
-      instance(wall,sill,inlay,centre,0,v,span,1,.02,seal);
-      previous=v+.01;
-      rail(centre,3.404,v,span,.008,.043,seal);
-      for(const dir of [-1,1]){
-        const w=width/(2*count)+.035;
-        const lead=centre+dir*(width/2+.04+(count-1-i)*.121),u=lead+dir*w/2;
-        instance(wall,plane,leaf,u,1.7,v,w,3.32,1,white);
-        for(const y of [.94,1.77])instance(wall,plane,frit,u,y,v+.006,w-.11,.052,1,white);
-        for(const y of [.055,3.354])rail(u,y,v,w,.082,.05,bronze);
-        for(const post of [lead,lead+dir*w]){
-          rail(post,1.7,v,.043,3.386,.054,edge);
-          rail(post,1.7,v,.025,3.386,.06,satin);
-        }
-        if(i===count-1){
-          const pull=lead+dir*.108;
-          for(const y of [.82,1.55])rail(pull,y,v+.046,.032,.035,.092,bronze);
-          instance(wall,cylinder,trim,pull,1.185,v+.092,.036,.93,.036,satin);
-        }
-      }
+    // The vault doors stay parked at right angles outside the threshold.
+    rail(centre,3.78,0,width+1.22,.70,.82,iron);
+    rail(centre,.008,0,width,.016,.86,nickel);
+    for(const s of [-1,1]){
+      rail(centre,3.53,s*.42,width+.98,.067,.04,nickel);
+      rail(centre,.017,s*.32,width,.004,.024,seal);
     }
-    instance(wall,sill,inlay,centre,0,(previous+.37)/2,span,1,.37-previous,satin);
+    const leaf=vaultLeaf(width/2);
+    for(const dir of [-1,1]){
+      const z=(start+end)/2+dir*(width/2+.31),u=side*z;
+      rail(u,1.715,0,.6,3.43,.82,iron);
+      rail(u,1.715,.427,.41,3.43,.038,nickel);
+      for(const y of [.5,1.71,2.92])rail(u,y,.46,.26,.19,.05,seal);
+      const mesh=put(quayDoors,leaf,armour,x+side*(.41+width/4),1.71,z,side<0?PI:0);
+      mesh.renderOrder=-1;
+      const bounds=new T.Box3().setFromObject(mesh);
+      bounds.expandByPoint(new T.Vector3(x-side*.41,0,z)); // include the jamb
+      vaultLeaves.push({bounds,x:mesh.position.x,z,w:width/4+.13,d:.5});
+    }
   }
 
   scene.add(cornices);
@@ -164,6 +210,7 @@ function quayBlocked(x,z,radius=.52){
   const dx=Math.abs(x),dz=Math.abs(z-9);
   if(dx<13.4&&dz<20.4)return false;
   if(dx>23.2||dz>29.2)return true;
+  for(const leaf of vaultLeaves)if(distanceSq(leaf,x,z)<radius*radius)return true;
   if(Math.abs(dz-21)<radius&&dx<=14+radius)return true;
   if(Math.abs(dx-14)<radius&&dz<=21+radius){
     const door=QUAY_DOORS[x<0?0:1];
@@ -181,6 +228,11 @@ function renderSoloOffice(){
     const shell=new T.Group();
     const entrance=entry.children.filter(child=>!suites.some(s=>s.sign===child));
     const hallBatches=scene.children.filter(child=>child.isInstancedMesh);
+    // Let the opaque privacy screens reject hidden fragments before the
+    // expensive furniture and workstation materials run, including upstairs.
+    for(const part of [scene,upperBays,quayDoors])part.traverse(m=>{
+      if(m.material?.map===etched.map)m.renderOrder=-1;
+    });
     for(const part of [...walls,ceiling,liftFront,...entrance,...hallBatches,hallFloor,officeFloor]){
       const copy=part.clone();copy.visible=true;shell.add(copy);
     }

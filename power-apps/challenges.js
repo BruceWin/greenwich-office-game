@@ -19,7 +19,7 @@ const challenges=(()=>{
       '<p id="challenge-goal" role="status" aria-live="polite"></p>'+
       '<p id="challenge-route"><span id="challenge-arrow" aria-hidden="true">↑</span><span id="challenge-distance"></span></p>'+
       '<p id="challenge-hint"></p><button id="challenge-stop" type="button">End activity</button>';
-    document.body.append(hud);
+    $('hints').prepend(hud);
     $c('stop').onclick=()=>{
       if(run)finish(false,true);
       else stop();

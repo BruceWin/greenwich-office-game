@@ -84,7 +84,8 @@ function instance(parent,g,mat,x,y,z,w,h,d,colour,yaw=0,roll=0){
   const key=parent.id+':'+g.id+':'+mat.id;
   if(!batches.has(key))batches.set(key,{parent,g,mat,items:[]});
   scratch.rotation.set(0,yaw,roll,'YXZ');scratch.position.set(x,y,z);scratch.scale.set(w,h,d);scratch.updateMatrix();
-  batches.get(key).items.push([scratch.matrix.clone(),colour]);
+  const item=[scratch.matrix.clone(),colour];
+  batches.get(key).items.push(item);return item;
 }
 const solid=new T.MeshStandardMaterial({roughness:.77}),white=new T.Color(0xffffff);
 function box(x,y,z,w,h,d,c,parent=area,mat=solid){instance(parent,cube,mat,x,y,z,w,h,d,c)}
@@ -271,11 +272,14 @@ function furnishSuite(scene,index,screen){
       }
     }
   }
-  function chair(x,z,dir){
-    seating.seats.push({x,z,angle:dir>0?PI:0,height:.553,level:index});
+  function chair(x,z,dir,render){
+    const start=blockers.length;
     block(x,z,.58,.52,.553);
     block(x,z+.28*dir,.51,.15,1.305);
     for(const sign of [-1,1])block(x+sign*.29,z,.06,.28,.724);
+    const seat={id:seating.seats.length,x,z,homeX:x,homeZ:z,angle:dir>0?PI:0,height:.553,level:index,render,colliders:blockers.slice(start)};
+    for(const b of seat.colliders)b.seat=seat;
+    seating.seats.push(seat);
   }
   function station(x,z,angle){
     const c=cos(angle),s=sin(angle);
@@ -285,8 +289,9 @@ function furnishSuite(scene,index,screen){
     box(x+.743*c,.44,z,.782,.87,.58,oak,silhouettes);
     box(x+.706*c,1.126,z-.068*c,.2,.493,.49,ink,silhouettes);
     box(x-.355*c,1.216,z-.128*c,.727,.431,.059,ink,silhouettes);
-    const shift=random()*.16;
-    instance(scene,geometry[14],deskMat,x+s*shift,0,z+c*shift,1,1,1,white,angle);
+    // Shared chair homes must match even when the room's decoration is random.
+    const shift=.08+.08*sin(x*71+z*113+index*17);
+    const chairRender=instance(scene,geometry[14],deskMat,x+s*shift,0,z+c*shift,1,1,1,white,angle);
     const display=put(scene,plane,new T.MeshBasicMaterial({map:screen}),x-.355*c-.096*s,1.223,z+.355*s-.096*c,angle);
     display.scale.set(.696,.381,1);
     const number=desks.length+1;
@@ -310,7 +315,7 @@ function furnishSuite(scene,index,screen){
     block(x-.355*c,z-.128*c,.727,.065,1.432);
     block(x-.355*c,z-.11*c,.126,.067,1.526);
     block(x+.706*c,z-.058*c,.21,.512,1.373);
-    chair(x-.36*c,z+c*(.765+shift),c);
+    chair(x-.36*c,z+c*(.765+shift),c,chairRender);
   }
   // Keep the four structural columns on every level. The upper floors
   // trade whole banks of workstations for project and meeting spaces.
@@ -424,7 +429,8 @@ function furnishSuite(scene,index,screen){
     box(6+s*.76,.816,-9,.48,.003,.13,bronze);
     box(6+s*.76,.819,-9,.46,.003,.102,brass);
     for(let i=-1;i<=1;i++){
-      const x=6+i*1.52;instance(scene,geometry[14],deskMat,x+s*.36,0,-9+s*.45,1,1,1,white,s===1?0:PI);chair(x,-9+s*1.215,s);
+      const x=6+i*1.52,render=instance(scene,geometry[14],deskMat,x+s*.36,0,-9+s*.45,1,1,1,white,s===1?0:PI);
+      chair(x,-9+s*1.215,s,render);
       const z=-9+s*.46;
       instance(scene,slab,solid,x,.8145,z,.15,.007,.275,hide);
       if(index===3||i===0){
@@ -553,7 +559,10 @@ function furnishSuite(scene,index,screen){
     const finish=mat===solid&&(parent===ceiling||walls.includes(parent))?paint:
       g===geometry[13]||g===geometry[14]?laminate:mat;
     const mesh=new T.InstancedMesh(g,finish,items.length);
-    items.forEach(([matrix,c],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c)});
+    items.forEach((item,i)=>{
+      const [matrix,c]=item;mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c);
+      item.mesh=mesh;item.index=i;
+    });
     const detail=g===geometry[13]||g===needle||g===tuft;
     if(detail)mesh.layers.set(1);
     if(parent===silhouettes)mesh.layers.set(2);

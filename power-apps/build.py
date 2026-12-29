@@ -69,7 +69,7 @@ if schema.exists():
                "import { officeAccessFor } from '../access.js';\n"
                "const officeAccess = officeAccessFor(dataSourcesInfo);\n")
 game = (
-    "import {soundAssets,soundMap,soundCodec} from '../../arsenal/base/sound.mjs';\n"
+    "import {soundAssets,soundMap,soundCodec} from '../sound/office.mjs';\n"
     + "import '../desktop.css';\nimport '../challenges.css';\n"
     + network + before + models
     + f"const [patrol,pressClip,turnClip,arrivalClip,attentionClip,braceClip]=await unpack('{packed}').json();\n"

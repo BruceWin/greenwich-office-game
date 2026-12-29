@@ -56,30 +56,59 @@ const seating=(()=>{
   face.position.z=.0045;card.add(face);badge.add(card);
   const clip=new T.Mesh(new T.BoxGeometry(.025,.035,.012),new T.MeshStandardMaterial({color:0xaeb8bc,metalness:.8,roughness:.28}));
   badge.add(clip);
-  for(let i=0;i<2;i++)badge.add(new T.Mesh(new T.BoxGeometry(.016,1,.005),strapMat));
+  badge.add(new T.Mesh(new T.BufferGeometry(),strapMat));
   badge.traverse(part=>{part.layers.enable(3);if(part.isMesh)part.castShadow=true});
   const passFits=new WeakMap();
-  function fitPass(parts=joints,group=badge){
+  function fitPass(parts=joints,group=badge,id=wardrobe.current){
     if(group===badge&&group.parent!==player)player.add(group);
-    const actor=parts[0].geometry;
-    if(passFits.get(group)!==actor){
-      passFits.set(group,actor);
-      const [card,clip,...straps]=group.children;
-      // Sample the actual jacket/armour front instead of burying the pass
-      // in Home's jumper or Field's jacket when the actor changes.
-      const pos=actor.attributes.position;
-      const front=(y,r)=>{
-        let z=.13;
-        for(let i=0;i<pos.count;i++)if(Math.abs(pos.getX(i))<.15&&Math.abs(pos.getY(i)-y)<r)z=Math.max(z,pos.getZ(i));
-        return z+.022;
+    const actor=parts[0].geometry,previous=passFits.get(group);
+    if(previous?.actor!==actor){
+      const [card,clip,strap]=group.children;
+      // Sample where the fabric actually touches the chest, not the maximum
+      // depth of an unrelated plate higher up the torso.
+      const shell=new T.Mesh(actor,strapMat),ray=new T.Raycaster(),hits=[];
+      const front=(x,y)=>{
+        ray.set(a.set(x,y,1),b.set(0,0,-1));hits.length=0;shell.raycast(ray,hits);
+        return (hits.length?1-Math.min(...hits.map(hit=>hit.distance)):.13)+.008;
       };
-      const top=1.83,bottom=1.475,z=Math.max(front(1.58,.18),front(top,.09));
+      const top=1.83,bottom=1.475;
+      const z=Math.max(...[-.07,0,.07].flatMap(x=>[1.285,1.38,bottom].map(y=>front(x,y))));
       card.position.set(0,bottom-.096,z+.006);clip.position.set(0,bottom+.012,z+.005);
-      for(let i=0;i<2;i++){
-        a.set((i?1:-1)*.085,top,front(top,.09));b.set((i?1:-1)*.018,bottom+.025,z);
-        const mesh=straps[i];mesh.position.copy(a).add(b).multiplyScalar(.5);
-        mesh.scale.y=a.distanceTo(b);mesh.quaternion.setFromUnitVectors(c.set(0,1,0),b.sub(a).normalize());
+      // A fabric loop bridges small armour details instead of tracing them.
+      // Authored collar profiles also avoid mistaking hair/caps for shoulders.
+      const collars={kestrel:[.15,.235,-.155,1.892,1.86],bryce:[.13,.16,-.064,1.885,1.86],
+        field:[.13,.18,-.068,1.885,1.86],splice:[.16,.23,-.185,1.91],
+        vell:[.17,.185,-.095,1.90],rill:[.195,.25,-.13,1.91]};
+      const [width,frontZ,backZ,height,nape=height-.04]=collars[id.split('-')[0]]??collars.kestrel;
+      const path=[];
+      for(let i=0;i<=16;i++){
+        const t=i/16,x=-.01-.09*t,y=bottom+.025+(top-bottom-.025)*t;
+        path.push(new T.Vector3(x,y,i?front(x,y):z+.005));
       }
+      for(let i=0;i<=24;i++){
+        const angle=-Math.PI/4-i*Math.PI*1.5/24,y=nape+(height-nape)*smooth((Math.abs(Math.sin(angle))-.7)/.3);
+        path.push(new T.Vector3(Math.sin(angle)*width,y,(frontZ+backZ)/2+Math.cos(angle)*(frontZ-backZ)/2));
+      }
+      for(let i=16;i>=0;i--){
+        const t=i/16,x=.01+.09*t,y=bottom+.025+(top-bottom-.025)*t;
+        path.push(new T.Vector3(x,y,i?front(x,y):z+.005));
+      }
+      const curve=new T.CatmullRomCurve3(path),positions=[],indices=[],steps=112;
+      for(let i=0;i<=steps;i++){
+        const point=curve.getPoint(i/steps),tangent=curve.getTangent(i/steps);
+        const outward=a.set(point.x,0,point.z-.04).normalize();
+        const across=b.crossVectors(tangent,outward).normalize();
+        for(const [width,thickness] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+          c.copy(point).addScaledVector(across,width*.009).addScaledVector(outward,thickness*.0015);positions.push(c.x,c.y,c.z);
+        }
+        if(i<steps)for(let side=0;side<4;side++){
+          const v=4*i+side,next=4*i+(side+1)%4;
+          indices.push(v,next,v+4,next,next+4,v+4);
+        }
+      }
+      const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      geometry.setIndex(indices);geometry.computeVertexNormals();strap.geometry=geometry;
+      previous?.geometry.dispose();passFits.set(group,{actor,geometry});
     }
     group.matrix.copy(parts[0].matrix);group.matrixWorldNeedsUpdate=true;
   }
@@ -88,19 +117,70 @@ const seating=(()=>{
     const texture=canvas(512,712,ctx=>ctx.drawImage(cardMap.image,0,0));
     const face=group.children[0].children[0];
     face.material=face.material.clone();face.material.map=texture;
-    printPass(id,parts,texture);fitPass(parts,group);
+    printPass(id,parts,texture);fitPass(parts,group,id);
     // Visitors do not belong to the passenger-only lift cutaway layer.
     group.traverse(part=>part.layers.set(0));
-    return {group,update:()=>fitPass(parts,group),dispose(){
-      group.removeFromParent();face.material.dispose();texture.dispose();
+    return {group,update:()=>fitPass(parts,group,id),dispose(){
+      group.removeFromParent();passFits.get(group)?.geometry.dispose();face.material.dispose();texture.dispose();
     }};
+  }
+  const rolling=new T.Vector2();
+  function seatBlocked(seat,x,z,standing=false){
+    // Chairs stay on the office carpet, clear of the hall's stairs and lift.
+    if(Math.abs(x)>13.3||z< -11.3||z>10.9)return true;
+    for(const b of suites[seat.level].blockers){
+      if(!standing&&b.seat===seat)continue;
+      // Authored task chairs tuck slightly inside the desk's walking margin.
+      // Permit that original clearance, never deeper penetration of furniture.
+      const margin=standing||b.seat ? .46**2:
+        Math.min(.46**2,distanceSq(b,seat.homeX,seat.homeZ));
+      if(distanceSq(b,x,z)<margin-1e-9)return true;
+    }
+    return false;
+  }
+  function moveChair(seat,x,z){
+    const dx=x-seat.x,dz=z-seat.z;
+    if(!dx&&!dz)return;
+    const item=seat.render,matrix=item[0];
+    matrix.elements[12]+=dx;matrix.elements[14]+=dz;
+    item.mesh.setMatrixAt(item.index,matrix);item.mesh.instanceMatrix.needsUpdate=true;
+    item.mesh.computeBoundingSphere();
+    if(item.mesh.boundingBox)item.mesh.computeBoundingBox();
+    for(const b of seat.colliders){b.x+=dx;b.z+=dz}
+    seat.x=x;seat.z=z;
+    if(seat===active&&origin){origin.x+=dx;origin.z+=dz}
+  }
+  function dismount(wide=false,nextX=active?.x,nextZ=active?.z){
+    if(!active)return null;
+    const clear=(x,z)=>!seatBlocked(active,x,z,true)&&(active.colliders??[]).every(b=>
+      distanceSq(b,x-nextX+active.x,z-nextZ+active.z)>=.46**2-1e-9);
+    if(clear(origin.x,origin.z))return origin.clone();
+    // Prefer the back, then either side, before the space under a desktop.
+    for(const radius of [.9,1.15,1.45])for(const turn of [PI,PI/2,-PI/2,PI*.75,-PI*.75,PI/4,-PI/4,0]){
+      const angle=active.angle+turn,x=active.x+sin(angle)*radius,z=active.z+cos(angle)*radius;
+      if(clear(x,z))return new T.Vector3(x,origin.y,z);
+    }
+    if(!wide)return null;
+    // A simultaneous shared-office claim must release even in a tight corner.
+    let best=null,distance=Infinity;
+    for(let x=-13;x<=13;x+=.5)for(let z=-11;z<=10.5;z+=.5){
+      const d=(x-active.x)**2+(z-active.z)**2;
+      if(d<distance&&clear(x,z)){best=new T.Vector3(x,origin.y,z);distance=d}
+    }
+    return best;
+  }
+  function sync(id,x,z,occupied=false,canYield=false){
+    const seat=seats[id];
+    if(!Number.isInteger(id)||!seat?.render||!Number.isFinite(x)||!Number.isFinite(z)||typeof occupied!=='boolean'||typeof canYield!=='boolean'||seatBlocked(seat,x,z))return false;
+    if(seat===active&&(!canYield||!yieldChair(x,z)))return false;
+    moveChair(seat,x,z);seat.occupied=occupied;return true;
   }
   function nearby(){
     const approaching=arriving&&(arriving.exit!==null||arriving.time<.99);
     if(active||!joints[0]||jumps||player.position.y!==0||flight!==null||lift.riding||insideLift()||overview||inspection||pressing||turning||approaching)return null;
     let found=null,best=1.35**2;
     for(const seat of seats){
-      if(seat.level!==level)continue;
+      if(seat.level!==level||seat.occupied)continue;
       const dx=player.position.x-seat.x,dz=player.position.z-seat.z,distance=dx*dx+dz*dz;
       // The aisle reaches the back of a task chair before its front. Let
       // sitting cross the chair's walking collider from either side.
@@ -111,28 +191,51 @@ const seating=(()=>{
   function sit(seat){
     if(!seat||seat!==nearby())return false;
     active=seat;origin=player.position.clone();heading=facing;progress=0;leaving=false;
+    rolling.set(0,0);
     vel.set(0,0);gait=runLean=0;arriving=bracing=attention=relayLook=null;strideStart=-Infinity;
     return true;
   }
   function stand(){
     if(!active)return false;
-    leaving=true;return true;
+    if(leaving)return true;
+    const point=dismount();
+    if(!point)return false;
+    origin=point;leaving=true;rolling.set(0,0);return true;
+  }
+  function yieldChair(x,z){
+    if(!active)return false;
+    const point=dismount(true,x,z);
+    if(!point)return false;
+    origin=point;reset();return true;
   }
   function reset(){
     // Reset is also safe before the caller teleports to a new floor.
     if(active&&origin){player.position.copy(origin);facing=heading}
     active=null;origin=null;progress=0;leaving=false;
+    rolling.set(0,0);vel.set(0,0);
+    for(const foot of feet){foot.plant=null;foot.height=0;foot.lastContact=-1}
   }
   function step(dt){
     if(!active)return;
     progress=clamp(progress+(leaving?-1:1)*dt/.72,0,1);
+    if(active.render&&!leaving&&progress===1){
+      let x=isHeld('right')-isHeld('left')+stick.x,z=isHeld('down')-isHeld('up')+stick.y;
+      const length=hypot(x,z),scale=length>.08?1.5/Math.max(1,length):0;
+      const heading=overview?0:yaw;
+      rolling.x=damp(rolling.x,(cos(heading)*x+sin(heading)*z)*scale,12,dt);
+      rolling.y=damp(rolling.y,(cos(heading)*z-sin(heading)*x)*scale,12,dt);
+      // Sweep short increments so a slow frame cannot skip narrow obstacles.
+      const steps=Math.max(1,Math.ceil(rolling.length()*dt/.04));
+      for(let i=0;i<steps;i++){
+        x=active.x+rolling.x*dt/steps;z=active.z+rolling.y*dt/steps;
+        if(!seatBlocked(active,x,active.z))moveChair(active,x,active.z);else rolling.x=0;
+        if(!seatBlocked(active,active.x,z))moveChair(active,active.x,z);else rolling.y=0;
+      }
+    }
     const t=smooth(progress),angle=heading+Math.atan2(Math.sin(active.angle-heading),Math.cos(active.angle-heading))*t;
     player.position.set(origin.x+(active.x-origin.x)*t,origin.y,origin.z+(active.z-origin.z)*t);
     facing=angle;vel.set(0,0);gait=runLean=0;
-    if(leaving&&progress===0){
-      reset();
-      for(const foot of feet){foot.plant=null;foot.height=0;foot.lastContact=-1}
-    }
+    if(leaving&&progress===0)reset();
   }
   function pose(){
     if(!joints[0])return;
@@ -172,5 +275,5 @@ const seating=(()=>{
     }
     fitPass();
   }
-  return {seats,nearby,sit,stand,step,pose,reset,printPass,createPass,get active(){return active},get ready(){return !!active&&!leaving&&progress===1}};
+  return {seats,nearby,sit,stand,step,pose,reset,printPass,createPass,sync,get active(){return active},get ready(){return !!active&&!leaving&&progress===1}};
 })();
