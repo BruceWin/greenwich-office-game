@@ -2,10 +2,11 @@ const player=new T.Group(),joints=[];
 const {sin,cos,PI,hypot,atan2}=Math;
 const stick=new T.Vector2(),vel=new T.Vector2();
 let yaw,pitch,facing,travel,gait,overview,closeUp,drag,elapsed,runLean=0;
+let deskView=0,deskSide=1;
 let jumps=0,verticalSpeed=0,airTime=0,impact=0,boost=0,fpsStart=0,framesShown=0;
 let jumpCue=null;
 let leadSide=0,landingIn=0;
-const limits={walk:[1.6,.3,2.5,'m/s'],run:[3.5,2.5,7,'m/s'],jump:[5.6,2,6,'m/s'],gravity:[16,10,30,'m/s²'],lean:[.085,0,.18,'rad']};
+const limits={walk:[2.4,.3,2.5,'m/s'],run:[3.5,2.5,7,'m/s'],jump:[5.6,2,6,'m/s'],gravity:[16,10,30,'m/s²'],lean:[.085,0,.18,'rad']};
 const config=Object.fromEntries(Object.entries(limits).map(([name,[value]])=>[name,value]));
 const runBody=new T.Matrix4(),runLimb=new T.Matrix4(),runPivot=new T.Matrix4();
 const stride=2.16;
@@ -575,29 +576,38 @@ function aimDesk(desk){
   return length<armLength+foreLength-.025&&length>Math.abs(armLength-foreLength)+.05;
 }
 
-function nearbyDesk(forArrival=false){
-  if(state!=='playing'||overview||jumps||player.position.y>0)return null;
-  let nearest=null,reach=1.15;
+function nearbyDesk(){
+  if(state!=='playing'||overview||jumps||player.position.y>0||inspection||seating.active&&!seating.ready)return null;
+  let nearest=null,reach=2.15;
   for(const desk of desks){
-    const dx=desk.x-player.position.x,dz=desk.z-player.position.z,d=hypot(dx,dz);
-    if(d<.01||d>reach)continue;
-    // Reach the front power switch, never through the desk or divider.
-    if(-(dx*desk.nx+dz*desk.nz)<d*.45)continue;
-    if((sin(facing)*dx+cos(facing)*dz)<d*.75)continue;
-    // A walking shoulder can briefly lie outside arm reach. Feet can still
-    // settle here; the power-button prompt retains the strict reach test.
-    if(!forArrival&&!aimDesk(desk))continue;
+    // Use the whole workstation from its aisle, not just the tower switch.
+    const dx=desk.origin.x-player.position.x,dz=desk.origin.z-player.position.z,d=hypot(dx,dz);
+    if(d>reach||-(dx*desk.nx+dz*desk.nz)<.35)continue;
+    if(sin(facing)*dx+cos(facing)*dz<.15*d)continue;
     nearest=desk;reach=d;
   }
   return nearest;
 }
+function wakeDesk(desk){
+  desk.awake=true;
+  setDeskGlow(desk,1);
+  cue('desk/power');cue('desk/wake',.73);
+}
+function leaveComputer(){
+  show('playing');
+}
 function useDesk(){
-  if(pressing||turning)return;
+  if(turning||pressing&&!pressing.contact)return;
   const desk=nearbyDesk();if(!desk)return;
   leaveBrace();
   if(attention)attention.cancelled=true;
   if(relayLook)relayLook.cancelled=true;
-  aimDesk(desk);
+  if(desk.awake){
+    pressing=null;vel.set(0,0);stick.set(0,0);drag=null;
+    show('computer');desktop.open(desk);return;
+  }
+  // Only stretch the arm when the switch is physically within reach.
+  if(seating.active||vel.length()>.25||!aimDesk(desk))return wakeDesk(desk);
   pressing={desk,time:0,weight:0,aborted:false,contact:false,angle:aim.angle,shift:aim.shift.clone()};
   _unlockSound();
 }
@@ -663,16 +673,7 @@ function characterMaterial(model,id){
   return id===12?glass:model!==kestrel&&id!==15&&id!==16&&id<30?fabric:steel;
 }
 function switchCharacter(){
-  const index=(actors.indexOf(geometry)+1)%actors.length;
-  geometry=actors[index];isBryce=geometry!==kestrel;
-  for(const [id,mesh] of joints.entries())if(mesh){
-    mesh.geometry=geometry[id];mesh.visible=mesh.geometry.index.count>0;
-    mesh.material=characterMaterial(geometry,id);
-  }
-  feet.forEach((foot,i)=>Object.assign(foot,soles[index][i],{plant:null,height:Infinity}));
-  floorMirror.still=false;
-  $('zone').firstElementChild.textContent=['KESTREL  /  06','BRYCE  /  HOME','BRYCE  /  FIELD'][index];
-  $('switch-character').textContent='Switch to '+['Bryce Home','Bryce Field','Kestrel'][index];
+  wardrobe.cycle();
 }
 function build(){
   furnish();
@@ -687,11 +688,10 @@ function build(){
   // cutaway shows just its interior, the passenger and their lighting.
   for(const obj of [car,carrier])obj.traverse(part=>part.layers.enable(3));
   for(const obj of scene.children)if(obj.isLight)obj.layers.enable(3);
-  $('enter').onclick=()=>{_unlockSound();toggleRelay(false);startRound();surface.focus()};
-  $('relay-enter').onclick=()=>{_unlockSound();toggleRelay(true);startRound();surface.focus()};
   $('relay-toggle').onclick=()=>toggleRelay(!relayEnabled);
   $('switch-character').onclick=()=>{switchCharacter();show('playing')};
-  $('resume').onclick=()=>show('playing');$('restart').onclick=startRound;
+  $('resume').onclick=()=>show('playing');$('restart').onclick=enterOffice;
+  $('seat').onclick=()=>{if(state==='playing')_stepPressed.add('KeyR')};
   $('pause').onclick=()=>show('paused');
   $('plan').onclick=()=>{mode(!overview,false);show('playing')};
   $('view').onclick=()=>{mode(false,!closeUp);show('playing')};
@@ -717,7 +717,6 @@ function build(){
   $('audio').onclick=toggleSound;
   $('controls').onclick=()=>{_helpFrom='paused';show('help')};
   $('help-close').onclick=()=>show(_helpFrom);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden && state==='playing')show('paused')});
   pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);pad.onpointermove(e)};
   pad.onpointermove=e=>{if(state!=='playing'||!pad.hasPointerCapture(e.pointerId))return;
     const r=pad.getBoundingClientRect();stick.set((e.clientX-r.x-r.width/2)/36,(e.clientY-r.y-r.height/2)/36).clampLength(0,1);
@@ -759,7 +758,7 @@ function build(){
     }
     yaw-=(e.clientX-drag.clientX)*.007;pitch=clamp(pitch+.004*(e.clientY-drag.clientY),.035,.9);drag=e};
   surface.onpointerup=e=>{
-    if(tap&&e.button===0&&drag?.pointerId===e.pointerId&&state==='playing'&&hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)<=6)inspectCase(e);
+    if(tap&&e.button===0&&drag?.pointerId===e.pointerId&&state==='playing'&&!seating.active&&hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)<=6)inspectCase(e);
   };
   surface.onlostpointercapture=e=>{
     if(!pinch||drag?.pointerId===e.pointerId)drag=pinch;
@@ -783,7 +782,8 @@ function mode(plan,near){
   ceiling.visible=!plan;sky.visible=!plan;marker.visible=plan;scene.fog=plan?null:haze;
 }
 function reset(){
-  yaw=0;pitch=.325;facing=state==='title'?-.2:PI;travel=gait=elapsed=runLean=0;vel.set(0,0);
+  yaw=0;pitch=.325;facing=PI;travel=gait=elapsed=runLean=0;vel.set(0,0);
+  deskView=0;
   jumps=verticalSpeed=airTime=impact=boost=0;
   jumpCue=null;
   pressing=turning=null;turnTouch=turnQueued=turnBlend=0;
@@ -805,12 +805,24 @@ function update(dt){
   if(lift.riding){gait=damp(gait,0,15,dt);runLean=damp(runLean,0,10,dt);return}
   if(wasPressed('plan'))mode(!overview,false);
   if(wasPressed('zoom'))mode(false,!closeUp);
+  if(wasPressed('seat')){
+    if(seating.active)seating.stand();
+    else seating.sit(seating.nearby());
+  }
+  if(seating.active){
+    seating.step(dt);elapsed+=dt;
+    if(seating.ready){
+      if(wasPressed('interact'))useDesk();
+      else if(wasPressed('jump')||isHeld('up')||isHeld('down')||isHeld('left')||isHeld('right'))seating.stand();
+    }
+    return;
+  }
   const a=overview||insideLift()?0:yaw;
   const x=isHeld('right')-isHeld('left')+stick.x,z=isHeld('down')-isHeld('up')+stick.y;
   const moving=hypot(x,z)>.08;
   const sprint=moving&&(isHeld('fast')||stick.lengthSq()>.81);
   const p=player.position,bx=p.x,bz=p.z;
-  if(wasPressed('jump')&&!overview&&jumps<2&&flight===null&&Math.abs(p.z-12)>.5&&!(Math.abs(p.x+9)<2.52&&p.z>12&&p.z<15.5)){
+  if(wasPressed('jump')&&!overview&&jumps<2&&flight===null&&(Math.abs(p.x)>14||Math.abs(p.z-12)>.5)&&!(Math.abs(p.x+9)<2.52&&p.z>12&&p.z<15.5)){
     releaseTurn();arriving=bracing=attention=relayLook=null;
     if(pressing)pressing.aborted=true;
     if(!jumps){
@@ -831,7 +843,7 @@ function update(dt){
   if(moving||turn||overview)leaveBrace();
   turnBlend=Math.max(0,turnBlend-dt*10);
   headingRecovery=Math.max(0,headingRecovery-dt);
-  if(!moving&&wasMoving&&!turning&&!pressing&&!overview&&gait>.12&&nearbyDesk(true))beginArrival();
+  if(!moving&&wasMoving&&!turning&&!pressing&&!overview&&gait>.12&&nearbyDesk())beginArrival();
   sprintExit=sprint&&!jumps&&!overview&&(!!turning||sprintExit&&turnBlend>0);
   if(moving){releaseTurn();leaveArrival()}
   if(turn&&!moving&&!overview&&!jumps){
@@ -938,6 +950,7 @@ function update(dt){
     }
   }
   if(wasPressed('interact')&&!inspectCase())useControl();
+  if(state!=='playing')return;
   if(pressing){
     const p=pressing;
     // Walking wins immediately. No root alignment, input lock or queued press.
@@ -948,11 +961,9 @@ function update(dt){
     const ending=p.aborted||p.time>71/24;
     p.weight=clamp(p.weight+dt*(ending?-4.5:6),0,1);
     if(!ending&&!p.contact&&p.time>=33/24){
-      p.contact=true;p.desk.awake=!p.desk.awake;
+      p.contact=true;wakeDesk(p.desk);
       // Frame 99 follows contact at 85 in the read-only attention study.
-      if(p.desk.awake)attention={desk:p.desk,time:-14/24,weight:1,cancelled:false};
-      cue('desk/power');
-      cue(p.desk.awake?'desk/wake':'desk/sleep',.73);
+      attention={desk:p.desk,time:-14/24,weight:1,cancelled:false};
     }
     if(ending&&p.weight===0)pressing=null;
   }
@@ -1308,9 +1319,9 @@ function fitSill(){
     solveLeg(foot,local,true);
   }
 }
-function draw(){
+function draw(dt=0){
   if(state!=='playing')turnTouch=turnQueued=fpsStart=framesShown=0;
-  else{
+  else if(!$('fps').hidden){
     const now=performance.now();
     if(!fpsStart)fpsStart=now;
     else framesShown++;
@@ -1319,7 +1330,9 @@ function draw(){
       fpsStart=now;framesShown=0;
     }
   }
-  $('panel').hidden=state!=='playing';$('tip').hidden=elapsed>8||overview||innerWidth<640||lift.riding;
+  $('panel').hidden=state!=='playing';$('tip').hidden=elapsed>8||overview||innerWidth<900||lift.riding;
+  $('seat').hidden=!seating.ready&&!seating.nearby();
+  $('seat').textContent=seating.active?'R · Stand':'R · Sit';
   $('turn-controls').hidden=overview||lift.riding;
   $('audio').textContent=_muted?'Sound off':'Sound on';
   $('relay-toggle').textContent=relayEnabled?'Relay encounter on':'Relay encounter off';
@@ -1388,13 +1401,13 @@ function draw(){
       if(arc*room)bowArm(arm,side*arc*room);
     }
   }
-  nestHipPlates();fitField();
+  seating.pose();nestHipPlates();fitField();wardrobe.sync();
   marker.position.set(x,4.85,z);
-  const intro=state==='title'||state==='help',small=innerWidth<=640;
   if(inspection&&state!=='playing')leaveInspection();
   if(!inspection&&camera.view?.enabled)camera.clearViewOffset();
   if(!inspection&&camera.zoom!==1){camera.zoom=1;camera.updateProjectionMatrix()}
   player.visible=!inspection;
+  if(inspection||overview||insideLift())resetStairCamera();
   if(inspection)frameExhibit();
   else if(overview){
     camera.position.set(0,Math.max(55,34/camera.aspect),9.01);camera.lookAt(0,0,9);camera.updateMatrixWorld();
@@ -1402,45 +1415,32 @@ function draw(){
     frameCabin();
     ceiling.visible=false;
   }else{
-    const a=intro?.28:yaw,angle=intro?.115:pitch;
-    const radius=intro?(small?3.95:3.35):closeUp?1.93:4.65;
-    const h=carrier.position.y+(intro?(small?.72:1.19):closeUp?1.64+player.position.y:1.14+.52*player.position.y);
-    const offset=intro&&!small?-.17*camera.aspect*radius:0;
-    const tx=x+offset*cos(a),tz=z-offset*sin(a);
-    camera.position.set(tx+sin(a)*cos(angle)*radius,h+sin(angle)*radius,tz+cos(a)*cos(angle)*radius);
-    camera.lookAt(tx,h,tz);
+    const a=yaw,angle=pitch;
+    // Look past the shoulder nearest the monitor, even from a seated position.
+    const desk=!closeUp&&!challenges.active&&vel.lengthSq()<.03&&nearbyDesk();
+    const reading=desk?.awake&&cos(a-desk.angle)>.8;
+    if(reading&&deskView<.01){
+      const monitor=desk.screen.position;
+      deskSide=(monitor.x-x)*cos(a)-(monitor.z-z)*sin(a)>0?1:-1;
+    }
+    deskView=damp(deskView,reading?1:0,8,dt);
+    const shoulder=2.2*deskSide*deskView;
+    const radius=closeUp?1.93:4.65-3.05*deskView;
+    const h=carrier.position.y+(closeUp?1.64+player.position.y:1.14+.52*player.position.y);
+    camera.position.set(x+sin(a)*cos(angle)*radius+shoulder*cos(a),h+sin(angle)*radius,z+cos(a)*cos(angle)*radius-shoulder*sin(a));
+    clipStairCamera(x,h,z);
+    camera.lookAt(x-deskView*sin(a),h,z-deskView*cos(a));
     ceiling.visible=camera.position.y<3.87;
   }
   drawBuilding();
   camera.layers.set(lift.riding?3:0);
   if(!lift.riding)camera.layers.enable(1);
-  for(const wall of walls)wall.visible=!overview&&camera.position.dot(wall.userData.inward)>-wall.userData.extent+.18;
+  const outside=Math.abs(x)>14||z< -12||z>30;
+  for(const wall of walls)wall.visible=!overview&&(outside||camera.position.dot(wall.userData.inward)>-wall.userData.extent+.18);
   for(const item of occluders){
     const dx=camera.position.x-x,dz=camera.position.z-z;
     const rx=item.position.x-x,rz=item.position.z-z;
     const t=(rx*dx+rz*dz)/(dx*dx+dz*dz);
     item.visible=!!inspection||overview||t<=0||t>1.17||hypot(rx-dx*t,rz-dz*t)>item.userData.width;
   }
-  // A low-resolution planar pass reflects the actual room and moving suit,
-  // with a restrained grazing sheen over the veined tile material.
-  const reflection=floorMirror,mirror=reflection.camera;
-  reflection.strength.value=overview?0:1;
-  renderer.shadowMap.autoUpdate=overview||lift.riding;
-  if(overview||lift.riding){reflection.still=false;return}
-  // Reuse both maps while the camera, actor and displays are still.
-  camera.updateMatrix();
-  const still=!turning&&!turnBlend&&!arriving&&!pressing&&!attention&&!bracing&&!relayLook&&!jumps&&!impact&&gait<.001&&runLean<.001&&
-    desks.every(d=>d.glow<.001||d.glow>.999);
-  if(still&&reflection.still&&reflection.heading===facing&&reflection.view.equals(camera.matrix)&&mirror.projectionMatrix.equals(camera.projectionMatrix))return;
-  reflection.still=still;reflection.heading=facing;
-  if(still)(reflection.view??=new T.Matrix4()).copy(camera.matrix);
-  mirror.copy(camera);mirror.position.y=-camera.position.y;mirror.up.set(0,-1,0);
-  mirror.layers.disable(1);mirror.layers.enable(2);
-  camera.getWorldDirection(reflection.direction);reflection.direction.y*=-1;
-  mirror.lookAt(reflection.targetPoint.copy(mirror.position).add(reflection.direction));mirror.updateMatrixWorld();
-  reflection.matrix.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
-  const target=renderer.getRenderTarget(),roof=ceiling.visible;
-  hallFloor.visible=reflection.mesh.visible=false;ceiling.visible=true;renderer.shadowMap.needsUpdate=true;
-  renderer.setRenderTarget(reflection.target);renderer.clear();renderer.render(scene,mirror);
-  renderer.setRenderTarget(target);hallFloor.visible=reflection.mesh.visible=true;ceiling.visible=roof;
 }

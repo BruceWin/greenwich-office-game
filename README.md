@@ -31,4 +31,4 @@ See [asset credits and licence notices](NOTICES.md).
 
 ## Single-player Power Apps edition
 
-[Opening Shift](power-apps/README.md) packages the complete solo office as a Microsoft Power Apps code app. Restore a workstation on each floor and return to reception before the clock runs out, or explore without a timer. It runs entirely in the browser, without rooms or a game server. Its separate build does not change public multiplayer.
+[Greenwich Office for Power Apps](power-apps/README.md) opens directly at reception. Explore the museum and riverside, or use a Dell to change your look and start timed games inside the office. It runs entirely in the browser, without rooms or a game server. Its separate build does not change public multiplayer.

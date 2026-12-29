@@ -64,7 +64,7 @@ function fitLiftPortal(){
     slab(liftFront,x,2.04,15.109,.74*s,3.84,.158,.01);
     slab(liftFront,-9+.65*s,3.585,15.109,1.3*s,.75,.52,.79);
     box(x,.065,15.108,.74,.13,.014,champagne,liftFront,satin);
-    box(-9+s*2.069,2,15.087,.022,4,.054,champagne,liftFront,satin);
+    box(-9+s*2.071,2,15.087,.026,4,.054,champagne,liftFront,satin);
   }
   // Stepped folded returns stop at the original 2.2 × 3 m clear opening.
   for(let j=0;j<3;j++){

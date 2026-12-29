@@ -18,28 +18,34 @@ function greenwich(){
       c.beginPath();c.ellipse(rand()*w,220+rand()*270,8+rand()*148,1+rand()*5,-.02,0,2*PI);c.fill();
     }
     c.globalAlpha=1;
-    function tower(x,y,b,tint,pitch,roof=false){
-      const colour=steel.clone().lerp(mist,tint),glass=c.createLinearGradient(x,y,x+b*.1,horizon);
-      glass.addColorStop(0,colour.clone().lerp(blue,.56).getStyle());
+    function tower(x,y,b,tint,pitch,finish){
+      const masonry=finish==='masonry',colour=steel.clone().lerp(mist,tint),glass=c.createLinearGradient(x,y,x+b*.1,horizon);
+      // Warm dockside masonry sits in front of the cooler glass towers.
+      if(masonry)colour.lerp(new T.Color(b>45?0xab8068:0xb5a18a),.78);
+      glass.addColorStop(0,colour.clone().lerp(masonry?sunset:blue,masonry?.13:.56).getStyle());
       glass.addColorStop(.5,colour.getStyle());glass.addColorStop(1,colour.clone().multiplyScalar(.54).getStyle());
       c.fillStyle=glass;c.fillRect(x,y,b,horizon-y);
       c.fillStyle=graphite.getStyle();c.globalAlpha=.42;c.fillRect(x+.74*b,y,.26*b,horizon-y);
-      if(roof){
+      if(finish==='pyramid'){
         c.globalAlpha=1;c.beginPath();c.moveTo(x,y);c.lineTo(x+b*.54,y-b*.42);c.lineTo(x+b,y);c.fill();
         c.fillStyle=mist.getStyle();c.beginPath();c.moveTo(x,y);c.lineTo(x+b*.54,y-b*.42);c.lineTo(x+b*.74,y);c.fill();
       }else c.fillRect(x+.11*b,y-3,.57*b,3);
       const warm=light('yellow',.62).getStyle(),cool=mist.getStyle(),shade=ink.getStyle();
       for(let j=y+2;j<horizon;j+=pitch){
-        c.globalAlpha=.41;c.fillStyle=shade;c.fillRect(x,j,b,.84);
+        c.globalAlpha=masonry?.14:.41;c.fillStyle=shade;c.fillRect(x,j,b,.84);
         const lit=rand()<.16;
         for(let i=x+1;i<x+b-2;i+=pitch*.74){
           c.globalAlpha=.09+rand()*.28;c.fillStyle=rand()<.47?shade:cool;
+          if(masonry){c.fillStyle='#304052';c.globalAlpha+=.46}
           if(rand()<(lit?.58:.073)){c.fillStyle=warm;c.globalAlpha=.38+rand()*.51}
-          c.fillRect(i,j+1,pitch*.56,pitch*.52);
+          c.fillRect(i,j+1,pitch*(masonry?.43:.56),pitch*.52);
         }
       }
-      c.globalAlpha=.44;c.fillStyle=cool;
-      for(let i=0;i<4;i++)c.fillRect(x+i*b*.245,y,.8,horizon-y);
+      c.globalAlpha=.44;c.fillStyle=masonry?'#edd0a8':cool;
+      if(masonry){
+        c.fillRect(x,y,b*.74,1.5);
+        for(let i=x;i<x+b*.74;i+=pitch*2.22)c.fillRect(i,y,1.1,horizon-y);
+      }else for(let i=0;i<4;i++)c.fillRect(x+i*b*.245,y,.8,horizon-y);
       c.globalAlpha=1;
     }
     for(let x=0;x<w;){const b=12+rand()*42;tower(x,horizon-18-rand()*60,b,.42+rand()*.16,4);x+=b-1}
@@ -47,11 +53,12 @@ function greenwich(){
     for(const [x,b,height] of [[2580,31,167],[2645,36,175],[2718,57,140],[2788,35,214],
       [2816,48,176],[2880,52,208],[2941,63,227],[2999,53,191],[3077,54,151],[3147,40,129],
       [3210,34,183],[3263,32,145],[3308,28,132],[3395,45,92]]){
-      tower(x,horizon-height,b,.12+rand()*.21,4.5,x===2941);
+      tower(x,horizon-height,b,.12+rand()*.21,4.5,x===2941?'pyramid':'glass');
     }
     for(let x=0;x<w;){
       const b=14+rand()*54,low=x>2450&&x<4260;
-      tower(x,horizon-16-rand()*(low?47:108),b,.05+rand()*.26,5+rand()*2);x+=b+rand()*9;
+      const masonry=low?b>20:b>28&&b<61;
+      tower(x,horizon-16-rand()*(low?47:108),b,.05+rand()*.26,5+rand()*2,masonry?'masonry':'glass');x+=b+rand()*9;
     }
     // Twelve raking yellow masts and the shallow tensile roof on the peninsula.
     const dome=3810,roof=c.createLinearGradient(0,horizon-95,0,horizon);
@@ -92,12 +99,14 @@ function greenwich(){
   // One seamless view replaces four copies of the same block of offices.
   // The 101 m shell represents the far bank, beyond the ferry lane.
   const view=new T.MeshBasicMaterial({map:panorama,side:T.BackSide,fog:false,depthWrite:false});
+  const tide={value:0};
   view.onBeforeCompile=shader=>{
+    shader.uniforms.tide=tide;
     shader.vertexShader='varying vec3 sight; varying float eyeHeight;\n'+shader.vertexShader
       .replace('#include <project_vertex>',`#include <project_vertex>
         sight=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
         eyeHeight=cameraPosition.y-modelMatrix[3].y;`);
-    shader.fragmentShader='varying vec3 sight; varying float eyeHeight;\n'+shader.fragmentShader
+    shader.fragmentShader=panoramaSampling+'uniform float tide; varying vec3 sight; varying float eyeHeight;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',`
         float azimuth=atan(-sight.x,sight.z)/6.2831853;
         float altitude=atan(sight.y,length(sight.xz))+(eyeHeight+3.)/620.;
@@ -106,9 +115,20 @@ function greenwich(){
         float depth=max(0.,-altitude-.12);
         altitude+=depth*depth/(depth+.47);
         vec2 uvRiver=vec2(azimuth,1.-${horizon}./1024.+altitude*.955);
-        diffuseColor*=texture2D(map,uvRiver);`);
+        // Anchor the ripples to the panorama and keep its original mip footprint.
+        vec2 sampleUV=uvRiver;
+        if(altitude<-.004){
+          float a=azimuth*6.2831853, y=-altitude*978.;
+          float swell=sin(13.*a+.073*y-.46*tide);
+          float ripple=sin(37.*a-.29*y+.83*tide+1.3*swell);
+          float crossWave=sin(61.*a+.47*y+.57*tide-.8*swell);
+          sampleUV+=smoothstep(4.,46.,y)*vec2((2.2*ripple+1.3*crossWave)/6144.,
+            (.24*swell+.16*ripple)/1024.);
+        }
+        diffuseColor*=samplePanorama(map,sampleUV,uvRiver);`);
   };
   const river=put(sky,new T.SphereGeometry(101,48,24),view,0,0,0);
+  river.onBeforeRender=()=>{tide.value=elapsed};
   river.name='Thames · Greenwich Peninsula';
   // The middle row of the broadside is the waterline, three metres below G.
   const cat=canvas(512,96,(c,w)=>{
@@ -217,7 +237,7 @@ function greenwich(){
       c.rotate(-PI/2);
     }
   });
-  const quay=put(sky,plane,new T.MeshStandardMaterial({map:paving,color:metal,side:T.FrontSide}),0,-.23,9);
+  const quay=put(sky,quaySurface(),new T.MeshStandardMaterial({map:paving,color:metal,side:T.FrontSide}),0,0,9);
   quay.rotation.x=-PI/2;quay.scale.set(48,60,1);
   // A timber mooring dolphin off the gallery. Its white heads clear the
   // rail from G but stay below the distant shore. Local Z starts at 9 m.
@@ -245,5 +265,5 @@ function greenwich(){
   const pool=put(sky,plane,new T.MeshBasicMaterial({map:wake,transparent:true,depthWrite:false,fog:false}),berth-1,-3,52-64/24);
   pool.rotation.x=-PI/2;pool.scale.set(8,128/24,1);
   // Share the display finish batcher; keep the quay out of the shadow pass.
-  put(sky,caseGeometry(edge),steel,0,0,9);
+  put(sky,caseGeometry(edge),steel,0,.23,9);
 }

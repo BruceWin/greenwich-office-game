@@ -1,5 +1,5 @@
-// The office and hall share a local floor plane. The stair stack and lift
-// keep their absolute heights; only the occupied office needs to be drawn.
+// Movement stays floor-relative. Adjoining furnished suites appear through
+// the open stairwell and facade without changing their collision surfaces.
 const bronze=new T.Color(0x483729),brass=new T.Color(0xc29a65),stone=new T.Color(0xe0d6bd),walnut=new T.Color(0x7d5037);
 const directory=[
   {id:'G',name:'Operations',rows:[0,1,2,3],accent:new T.Color(0x17474b)},
@@ -147,13 +147,13 @@ function buildHall(){
   }
   slab.setIndex(indices);
   box(13.5,-.055,15.6,1,.11,7.2,stone);
-  hallFloor=put(scene,slab,hallMarble(28,18),0,0,21);
+  hallFloor=put(scene,slab,honedMarble(28,18),0,0,21);
   hallFloor.rotation.x=-PI/2;hallFloor.receiveShadow=true;
-  hallFloor.material.onBeforeCompile=floorMirror.mesh.material.onBeforeCompile;
   const seal=new T.Color(0x171513),satin=new T.Color(0x906e4e);
-  for(const side of [1,2,3]){
-    const wall=walls[side],w=side===2?28:18,c=side===2?0:side===1?21:-21;
-    box(c,2,0,w,4,.028,white,wall,glazing);
+  curtain(walls[2],0,28);
+  fitQuay(curtain);
+  function curtain(wall,c,w){
+    exteriorPanes(wall,c,w,0,4);
     // Local +z faces the room. Recess the gasket behind a narrow satin cap.
     for(let i=0;i<=w/2;i++){
       const x=c-w/2+i*2;
@@ -193,14 +193,13 @@ function buildHall(){
   for(const [a,b,r] of [[12,stairStart,1.56],[stairStart,24.6,1.84],[24.6,30,1.56]]){
     const z=(a+b)/2,d=b-a,short=a<stairStart;
     box(short?-3:0,4.125,z,short?22:28,.03,d,bronze,ceiling,trim);
-    box(0,4.1,z,3.94,.026,d-.045,stone,ceiling);
+    box(0,4.1,z,3.94,.026,d-.045,plaster,ceiling);
     instance(ceiling,bowl,opal,0,4,z,r,1,r,white);
     for(const s of [-1,1]){
       box(s*2,4.055,z,.04,.11,d-.045,brass,ceiling,trim);
-      box(s*3.835,4.055,z,3.59,.11,d-.045,stone,ceiling);
-      box(s*6.835,4.055,z,2.33,.11,d-.045,stone,ceiling);
+      box(s*5,4.055,z,5.92,.11,d-.045,plaster,ceiling);
       if(short&&s>0)continue;
-      box(s*11,4.067,z,5.92,.086,d-.045,stone,ceiling);
+      box(s*11,4.067,z,5.92,.086,d-.045,plaster,ceiling);
       for(const x of [8.72,9.28]){
         const depth=short?16.5:z;
         instance(ceiling,cylinder,trim,s*x,4.014,depth,.22,.02,.22,bronze);
@@ -235,13 +234,16 @@ function buildHall(){
 
 function selectLevel(n){
   level=n;
-  for(const [i,suite] of suites.entries())suite.area.visible=suite.sign.visible=i===n;
+  for(const [i,suite] of suites.entries()){
+    suite.area.visible=suite.sign.visible=i===n;
+    suite.area.position.y=0;
+  }
   ({blockers,desks}=suites[n]);
   stairs.position.y=-storey*n;
   sky.position.y=-level*storey;
   stopCue('access');
   gate.direction=gate.hold=gate.open=0;
-  encounter=relayLook=null;floorMirror.still=false;
+  encounter=relayLook=null;
   for(const [i,b] of Array.from($('destinations').children).entries())b.disabled=i===n;
 }
 function resetBuilding(){
@@ -252,6 +254,7 @@ function resetBuilding(){
   selectLevel(0);updateDoors(0);
 }
 function hallBlocked(x,z){
+  if(Math.abs(x)>=14||z< -12||z>30)return false;
   if(Math.abs(z-12)<.48)return Math.abs(x)>1.02||gate.open<.96||jumps>0;
   if(z<12)return false;
   const dx=Math.abs(x+9);
@@ -259,7 +262,7 @@ function hallBlocked(x,z){
     if(z<12.78||dx>1.3||jumps)return true;
     if(z>14.5&&(dx>.72||lift.open<.96||lift.at!==level))return true;
   }
-  if(x>7.55&&z<stairStart){
+  if(x>7.55&&x<13.5&&z<stairStart){
     if(x<8.5||x>12.5||z<12.65||jumps)return true;
     if(z>landing-.43&&Math.abs(x-spine)<.51)return true;
     if(flight===null&&(x<spine?level===3:level===0))return true;
@@ -301,6 +304,45 @@ function stairPose(){
     for(let i=0;i<5;i++)joints[17+side*5+i].matrix.elements[13]+=lift;
     solveLeg(foot,local,true);
   }
+}
+let stairCamera;
+function resetStairCamera(){
+  if(stairCamera&&camera.fov!==stairCamera.fov){
+    camera.fov=stairCamera.fov;camera.updateProjectionMatrix();
+  }
+}
+function clipStairCamera(x,y,z){
+  resetStairCamera();
+  const p=player.position,baseFov=camera.fov;
+  if(p.x<7.55||p.x>13.5||p.z<12||p.z>stairStart+4.65)return;
+  if(!stairCamera){
+    const material=new T.MeshBasicMaterial({side:T.DoubleSide});
+    stairCamera={fov:baseFov,ray:new T.Raycaster(),direction:new T.Vector3(),floors:[hallFloor,officeFloor].map(floor=>{
+      const mesh=floor.clone();mesh.material=material;return mesh;
+    })};
+  }
+  const {ray,direction,floors}=stairCamera;
+  ray.ray.origin.set(x,y,z);
+  direction.copy(camera.position).sub(ray.ray.origin);
+  const distance=direction.length();
+  ray.ray.direction.copy(direction).normalize();ray.near=.06;ray.far=distance;
+  stairs.updateWorldMatrix(true,true);
+  let stop=distance;
+  for(const hit of ray.intersectObject(stairs,true)){
+    if(!hit.object.material.transparent)stop=Math.min(stop,hit.distance-.18);
+  }
+  // Test the physical slabs even when the neighboring room is culled.
+  // Floors and ceilings share the stair cut, leaving the well itself open.
+  for(let n=0;n<directory.length;n++)for(const top of [0,4])for(const floor of floors){
+    floor.position.y=(n-level)*storey+top;floor.updateMatrixWorld(true);
+    const hit=ray.intersectObject(floor)[0];
+    if(hit)stop=Math.min(stop,hit.distance-.18);
+  }
+  if(stop<distance)camera.position.copy(ray.ray.at(Math.max(.12,stop),direction));
+  // A shortened orbit still needs room for the whole standing character.
+  // Keep deliberate close-ups unchanged and restore the normal lens outside.
+  const fov=!closeUp&&stop<distance?clamp(2*Math.atan(1.4/Math.max(.12,stop))*180/PI,baseFov,80):baseFov;
+  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
 }
 function insideLift(){
   const {x,z}=player.position;
@@ -350,7 +392,6 @@ function updateDoors(dt){
     const before=door.open;
     door.open=clamp(before+dt*(target?1:-1)/.62,0,1);
     if(before!==door.open){
-      floorMirror.still=false;
       const direction=Math.sign(door.open-before);
       if(direction!==door.direction){
         // A reversal skips the travel already covered, retaining the seal and tail.
@@ -407,8 +448,10 @@ function drawBuilding(){
   if(!buttons.hidden)buttons.classList.toggle('obscured',x>-8.95);
   const desk=nearbyDesk();
   $('use-desk').hidden=(!action&&!desk)||!!turning;
-  if(action||desk)$('use-label').textContent=action||(pressing?'Using Dell':desk.awake?'Sleep Dell':'Wake Dell');
-  for(const [i,run] of stairs.children.entries())run.visible=flight===null?i===level||i===level-1:i===flight;
+  if(action||desk)$('use-label').textContent=action||(pressing?'Using Dell':desk.awake?'Use computer':'Wake Dell');
+  // All three shared runs remain visible through the open well. The ground
+  // slab and roof are separate batches. The plan shows only local flights.
+  for(const [i,part] of stairs.children.entries())part.visible=!overview||part.isGroup===true&&(i===level||i===level-1);
   entry.visible=overview||hall===(camera.position.z>12)||Math.abs(z-12)<.55;
   liftFront.visible=overview||!inCar&&!lift.riding;
   car.visible=lift.riding||Math.abs(car.position.y)<.01;

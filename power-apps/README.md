@@ -1,8 +1,12 @@
-# Greenwich Office: Opening Shift
+# Greenwich Office for Power Apps
 
-A fully local single-player edition of Greenwich Office for Microsoft Power Apps code apps. Wake a Dell on each of the four floors, then return to ground-floor reception within eight minutes. Each restored floor earns 1,000 points; finishing adds 10 points per remaining second. A personal best is stored only in this browser, when storage is available. Untimed exploration keeps the original office interactions and optional relay.
+This single-player edition opens directly at reception. Explore all four floors at your own pace, visit the riverside through either side of reception or inspect the museum’s collection of everyday objects and home computers.
 
-The app includes the actual solo v38 office, Kestrel and both Bryce characters, animations, furniture, exhibits, lift, stairs, desk switches, printer, espresso machine and sounds. It makes no WebSocket, fetch, connector or external asset requests at runtime. It needs no game server, Azure resource or app registration. Power Apps itself supplies its normal authentication and hosting.
+Press **E** to wake a Dell and **E** again to use it, standing or seated. Its simulated maker portal accepts mouse clicks or arrow keys and Enter. Appearance offers six characters, twelve looks and three custom colours per look. The browser remembers your choice when storage is available. Escape returns to the office.
+
+Only the games on the Dell run against a clock. Weave through gates in **Aisle slalom**, deliver packages across three floors in **Parcel relay**, or catch moving targets in **Signal sweep**. Stop at any Dell to end an activity.
+
+The app makes no WebSocket, fetch, connector or external asset requests at runtime. It needs no game server, Azure resource or app registration to play. Power Apps supplies its normal authentication and hosting.
 
 ## Build and preview
 
@@ -16,7 +20,7 @@ npm run preview
 
 The deployment directory is **`power-apps/dist/`**, with **`index.html`** as its entry point. Keep the entire directory together. All script, style and image references are relative, including at a nested hosting URL. `npm run dev` rebuilds the generated sources and starts Vite with Microsoft's Power Apps plugin; after initialization, it also prints the tenant's Local Play link.
 
-WASD or arrows move, Shift runs, dragging the scene turns the camera, E uses the nearby switch or door, Space jumps, F opens the floor plan, and P or Escape pauses. The lift is left of the glass office doors; stairs are right. Inside the lift, use G/0, 1, 2 or 3. V cycles characters. The app never requests pointer lock or fullscreen, and pauses when focus leaves the app or the tab becomes hidden. Desktop Chrome/Edge with WebGL 2 and graphics acceleration is the intended platform.
+WASD or arrows move, Shift runs, dragging turns the camera, E interacts, R sits or stands, Space jumps, F opens the floor plan, V cycles looks and backtick toggles FPS. The lift is left of the glass office doors; stairs are right. Inside the lift, use G/0, 1, 2 or 3. The game resumes when you return to the tab unless you paused it yourself with P or Escape. Use desktop Chrome or Edge with WebGL 2 and graphics acceleration. No pointer lock or fullscreen permission is needed.
 
 ## Initialize and publish locally
 
@@ -35,8 +39,8 @@ Initialization writes `power.config.json`. This file and `.power/` are ignored; 
 - Serve `dist/index.html`, `dist/three.min.js`, `dist/icon.svg` and `dist/assets/*` from the app's own origin. Do not serve source files, node_modules or local Power Apps configuration as part of the deployment.
 - No CSP exceptions are needed: `script-src 'self'; connect-src 'none'; worker-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' data:`. Game scripts are external; packed meshes and tracks decompress from in-memory Blob streams, not data-URL fetches. Module preload is disabled.
 - An iframe needs script execution and its ordinary origin. Pointer lock, fullscreen, popups, top navigation and external-game network access are not required. Development Local Play may separately require Chrome/Edge local-network permission, as documented by Microsoft.
-- Build output is about 6.1 MiB uncompressed, including the existing sound bank and Three.js. Sound starts only after a user gesture. No score, identity or telemetry is sent by the game.
+- Build output is about 7 MiB uncompressed, including the sound bank and Three.js. Sound starts only after a user gesture. No score, identity or telemetry is sent by the game.
 
-`solo/` freezes the approved v38 source from the existing Greenwich Office solo edition. `build.py` retains its lossless mesh and animation packing, and reuses the bundled Three.js and sound bank from `../arsenal/base`. `shift.js` adds only the solo objective; `shift.css` styles its small HUD. Generated files are ignored. The multiplayer `arsenal` build and server are unchanged.
+`solo/` owns the third-person office and controls. `build.py` packs meshes and animations, reuses models, finishes, Three.js and sounds from `../arsenal/base`, and extracts the workstation, marble and paint changes from `../arsenal/client/main.js`. The solo build does not start the multiplayer client or server. Generated files are ignored.
 
 See [asset credits](../NOTICES.md), [Microsoft's code-app quickstart](https://learn.microsoft.com/en-us/power-apps/developer/code-apps/how-to/create-an-app-from-scratch) and [CSP reference](https://learn.microsoft.com/en-us/power-apps/developer/code-apps/how-to/content-security-policy).

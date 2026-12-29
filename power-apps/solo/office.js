@@ -1,4 +1,12 @@
 const T=THREE,{clamp,damp}=T.MathUtils;
+// As in the browser build, skip sun shadow lookups on unlit faces.
+T.ShaderChunk.lights_fragment_begin=T.ShaderChunk.lights_fragment_begin.replace(
+  '( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap',
+  `( directLight.visible && receiveShadow
+#if ( defined( STANDARD ) || defined( LAMBERT ) ) && ! defined( USE_CLEARCOAT )
+     && dot( geometryNormal, directLight.direction ) > 0.0
+#endif
+  ) ? getShadow( directionalShadowMap`);
 function unpack(packed){
   return new Response(new Blob([Uint8Array.from(atob(packed),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip')));
 }
@@ -23,7 +31,7 @@ for(let id=0;id<60;id++)if(id===15||id===16||id>=30)field[id]=bryce[id];
 const actors=[kestrel,bryce,field];
 let geometry=kestrel,isBryce=false;
 const walls=[],occluders=[],suites=[],haze=scene.fog,ceiling=new T.Group(),sky=new T.Group(),marker=new T.Group();
-let blockers=[],desks=[],area=scene,floorMirror;
+let blockers=[],desks=[],area=scene,officeFloor;
 const colour=k=>{
   const c=new T.Color(PALETTE[k]);
   return c.lerp(new T.Color().setScalar(.2126*c.r+.7152*c.g+.0722*c.b),.32);
@@ -44,7 +52,11 @@ function distanceSq(b,x,z){
 }
 function blocked(x,z){
   const p=player.position;
-  if(Math.abs(x)>13.42||z< -11.4||z>29.45||p.y>clearance(x,z))return true;
+  if(challenges.blocked(x,z)||p.y>clearance(x,z))return true;
+  if(level===0){
+    if(quayBlocked(x,z))return true;
+    if(Math.abs(x)>=14||z< -12||z>30)return false;
+  }else if(Math.abs(x)>13.42||z< -11.4||z>29.45)return true;
   if(z>11.4&&hallBlocked(x,z))return true;
   for(const b of blockers){
     if(b.top<=p.y)continue;
@@ -66,6 +78,7 @@ function canvas(w,h,paint){
 }
 function put(parent,g,mat,x,y,z,angle=0){const m=new T.Mesh(g,mat);m.position.set(x,y,z);m.rotation.y=angle;parent.add(m);return m}
 const cube=new T.BoxGeometry(),plane=new T.PlaneGeometry(),cylinder=new T.CylinderGeometry(.5,.5,1,14);
+const paint=new T.MeshLambertMaterial(),laminate=new T.MeshLambertMaterial({vertexColors:true});
 const batches=new Map(),scratch=new T.Object3D();
 function instance(parent,g,mat,x,y,z,w,h,d,colour,yaw=0,roll=0){
   const key=parent.id+':'+g.id+':'+mat.id;
@@ -77,131 +90,10 @@ const solid=new T.MeshStandardMaterial({roughness:.77}),white=new T.Color(0xffff
 function box(x,y,z,w,h,d,c,parent=area,mat=solid){instance(parent,cube,mat,x,y,z,w,h,d,c)}
 function tube(x,y,z,w,h,c){instance(area,cylinder,solid,x,y,z,w,h,w,c)}
 function cutaway(x,z,r){const obj=new T.Group();obj.position.set(x,0,z);obj.userData.width=r;area.add(obj);occluders.push(obj);return obj}
-function workstationScreen(index){
-  // Reproduce the old editor's variable-length rows in the random stream.
-  // Even an early line break affects the chair placements that follow.
-  for(let row=0;row<16;row++){
-    random();
-    for(let x=121+Math.round(random()*3)*12;x<455;){
-      x+=random()*68+22;random();if(random()<.18)break;
-    }
-  }
-  return canvas(512,288,(c,w,h)=>{
-    function rect(t,x,y,a,b){c.fillStyle=t;c.fillRect(x,y,a,b)}
-    function shape(d,fill,stroke,width=1){
-      const p=new Path2D(d);
-      if(fill){c.fillStyle=fill;c.fill(p)}
-      if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.stroke(p)}
-    }
-    function dot(t,x,y,r){c.fillStyle=t;c.beginPath();c.arc(x,y,r,0,2*PI);c.fill()}
-    if(index===1){
-      // Long section on tracing paper, with the maquette's open stair and lift.
-      const cut='#303a3c',brick='#ac5032',rule='#998d76';
-      rect('#f4ecda',0,0,w,h);
-      rect('#b7d4ce',99,52,346,180);
-      for(let x=104;x<400;x+=18)rect('#779c99',x,52,1,180);
-      rect('#f8f2e4',120,52,145,180);
-      rect('#c0985b',399,52,46,180);
-      for(const x of [99,171,252,396,443]){
-        rect(rule,x,22,1,234);rect(cut,x,52,5,180);
-        shape(`M${x-4} 36l8 -8`,null,cut,2);
-      }
-      rect(rule,85,32,376,1);
-      for(let y=232;y>52;y-=45){
-        rect('#625448',408,y-32,28,32);rect('#ebc887',411,y-29,22,29);rect(cut,421,y-29,2,29);
-        rect(cut,89,y,194,6);rect(cut,377,y,79,6);
-        rect(y===187?brick:cut,131,y-14,28,4);
-        for(const x of [134,153])rect(cut,x,y-10,2,10);
-        if(y===232)continue;
-        for(const x of [186,225]){
-          rect(y===187?brick:cut,x,y-17,17,17);rect('#ae8660',x-3,y-20,23,4);
-        }
-        shape(`M280 ${y+45}l97 -45M280 ${y+30}l97 -45`,null,brick,2);
-        for(let i=0;i<12;i++)rect(brick,280+i*8,y+41-i*3.75,9,5);
-      }
-      for(const x of [188,227]){rect(cut,x,216,14,16);rect(brick,x+3,204,8,12);dot(cut,x+7,200,4)}
-      rect(cut,86,45,374,9);rect(cut,34,232,447,3);
-      dot('#99ab83',58,181,24);shape('M58 232V173M58 197l-13 -15M58 188l12 -12',null,cut,3);
-      return;
-    }
-    if(index===2){
-      // Pin joints and tendon runs of the hand on the test bed.
-      const blue='#102c48',ice='#c5f2fd',pin='#ffbd61';
-      rect(blue,0,0,w,h);
-      for(let i=0;i<w;i+=24){rect('#214463',i,0,1,h);rect('#214463',0,i,w,1)}
-      shape('M151 170A138 138 0 0 1 347 45M385 46A160 160 0 0 1 421 235M37 201L482 122',null,'#5688a1',2);
-      shape('M42 167L110 148L231 90L268 105L277 195L237 232L130 236L64 253Z','#214c69',ice,4);
-      shape('M82 157L103 242M98 153L119 238M137 167L219 125L236 204L154 212Z',blue,ice,3);
-      c.lineCap=c.lineJoin='round';
-      for(const joints of [
-        [[131,168],[142,102],[179,57],[211,35]],
-        [[235,105],[309,72],[362,55],[402,50]],
-        [[254,139],[344,117],[404,108],[452,108]],
-        [[256,175],[339,170],[393,171],[431,178]],
-        [[238,211],[303,220],[343,230],[374,241]]
-      ]){
-        const path='M'+joints.join('L');
-        shape(path,null,ice,24);shape(path,null,blue,17);
-        shape('M123 199L'+joints.join('L'),null,pin,3);
-        for(const [x,y] of joints.slice(0,-1)){dot(pin,x,y,10);dot(blue,x,y,5)}
-      }
-      return;
-    }
-    if(index===3){
-      // Greenwich reach, looking past the dome towards Canary Wharf.
-      const sky=c.createLinearGradient(0,0,0,180);
-      sky.addColorStop(0,'#779ba4');sky.addColorStop(1,'#fcd7ab');rect(sky,0,0,w,180);
-      dot('#fff1c6',257,109,30);
-      for(let x=0;x<w;x+=13)rect('#999b94',x,146+12*sin(x),14,46);
-      for(const [x,y,b] of [[0,118,47],[37,85,25],[68,105,35],[86,54,38],[130,95,25],[162,74,19],[184,124,33]]){
-        rect('#405e69',x,y,b,180-y);rect('#718386',x+b*.7,y,b*.3,180-y);
-        for(let i=y+6;i<165;i+=8)rect('#91a2a1',x,i,b*.7,1);
-      }
-      shape('M86 54L105 31L124 54Z','#405e69');
-      shape('M286 177Q386 88 493 177Z','#fff2d9');
-      for(let i=-2;i<=2;i++){
-        const x=388+i*35,y=99+i*i*5;
-        shape(`M${x-29} 176L${x+i*7} ${y}L${x+29} 176`,null,'#fff3ce',2);
-        shape(`M${x} 176L${x+i*7} ${y-9}`,null,'#ac652d',4);
-      }
-      rect('#324a50',0,174,w,10);rect('#47767c',0,184,w,104);
-      for(let i=0;i<90;i++){
-        const x=(i*179+i*i*13)%w;
-        rect(Math.abs(x-237)<36?'#ffd99c':x<184?'#345760':'#91b5b1',x,185+i,17+i%39,2);
-      }
-      shape('M-5 249L159 232H223L208 242Z','#daede1');
-      shape('M140 232H223L210 242H154Z','#203b47');rect('#fff4d8',159,221,47,11);rect('#345760',164,224,39,5);
-      return;
-    }
-    const text=light('muted',.78),fn=light('blue',.24),keyword=light('magenta',.2),value=light('yellow',.25),prompt=light('green',.28);
-    function line(x,y,...runs){
-      for(const [word,tint=text] of runs){
-        c.fillStyle=tint.getStyle();c.fillText(word,x,y);x+=c.measureText(word).width;
-      }
-    }
-    c.fillStyle=dark('muted',.06).getStyle();c.fillRect(0,0,w,h);
-    c.fillStyle=dark('muted',.22).getStyle();c.fillRect(0,0,w,181);
-    c.fillStyle=ink.getStyle();c.fillRect(165,0,w-165,34);
-    c.fillStyle=fn.getStyle();c.fillRect(0,0,165,3);
-    c.font='bold 21px monospace';line(16,26,['JS  ',value],['walk.js']);
-    c.fillStyle=graphite.getStyle();c.fillRect(0,139,w,34);
-    c.font='bold 26px monospace';
-    for(let i=1;i<=4;i++)line(16,34+i*33,[String(i),metal]);
-    line(54,67,['function ',keyword],['walk',fn],['(steps) {']);
-    line(54,100,['  return ',keyword],['steps * '],['0.72',value]);
-    line(54,133,['}']);
-    line(54,166,['console.'],['log',fn],['('],['walk',fn],['('],['4',value],['))']);
-    c.fillStyle=metal.getStyle();c.fillRect(0,181,w,2);
-    line(16,214,['❯ ',prompt],['node walk.js']);
-    line(16,245,['2.88',value]);
-    line(16,276,['❯',prompt]);c.fillStyle=text.getStyle();c.fillRect(48,255,13,23);
-  });
-}
 function setDeskGlow(desk,glow){
   desk.glow=glow;
-  desk.screen.material.color.setScalar(.606*glow);
-  desk.light.intensity=.65*glow;
-  desk.light.visible=glow>.002;
+  // A self-lit screen avoids adding another dynamic light per awake computer.
+  desk.screen.material.color.setScalar(glow);
 }
 function architecture(){
   // A small reflection panorama gives the tinted visor a window line even
@@ -211,31 +103,9 @@ function architecture(){
     for(let i=0;i<12;i++){c.fillStyle=light(i<6?'blue':'orange',.73).getStyle();c.fillRect(i*43,86,38,37);c.fillRect(i*43+9,46,20,5)}
   });pano.mapping=T.EquirectangularReflectionMapping;scene.environment=pano;
   const fill=new T.DirectionalLight(light('cyan',.5),1.22);fill.position.set(5,4,7);scene.add(fill);
-  const marble=canvas(1024,1024,(c,w,h)=>{
-    c.fillStyle=light('muted',.48).getStyle();c.fillRect(0,0,w,h);
-    for(let y=0;y<2;y++)for(let x=0;x<2;x++){
-      c.save();c.beginPath();c.rect(x*512+2,y*512+2,508,508);c.clip();
-      c.fillStyle=light('yellow',.88+random()*.045).getStyle();c.fillRect(x*512,y*512,512,512);
-      for(let j=0;j<13;j++){
-        const start=random()*900-200,phase=random()*6,curve=random()*38+12;
-        for(const [width,alpha] of [[15,.025],[5,.035],[.8,.12]]){
-          c.beginPath();c.lineWidth=width;c.strokeStyle=colour('muted').getStyle();c.globalAlpha=alpha;
-          for(let k=-20;k<540;k+=7){const px=x*512+k,py=y*512+start+k*.55+sin(k*.013+phase)*curve+sin(k*.047+phase)*5;k===-20?c.moveTo(px,py):c.lineTo(px,py)}c.stroke();
-        }
-      }
-      c.restore();c.globalAlpha=1;
-    }
-  });marble.wrapS=marble.wrapT=T.RepeatWrapping;marble.repeat.set(7,6);
-  const floor=put(scene,plane,new T.MeshPhysicalMaterial({map:marble,color:white.clone().multiplyScalar(.59),roughness:.22,clearcoat:.85,clearcoatRoughness:.18,envMapIntensity:.45}),0,0,0);
-  floor.name='Polished marble · 2 m tiles';floor.rotation.x=-PI/2;floor.scale.set(28,24,1);floor.receiveShadow=true;
-  floorMirror={mesh:floor,target:new T.WebGLRenderTarget(512,320),camera:new T.PerspectiveCamera(),matrix:new T.Matrix4(),direction:new T.Vector3(),targetPoint:new T.Vector3(),strength:{value:1}};
-  floor.material.onBeforeCompile=shader=>{
-    shader.uniforms.floorReflection={value:floorMirror.target.texture};shader.uniforms.floorProjection={value:floorMirror.matrix};shader.uniforms.floorStrength=floorMirror.strength;
-    shader.vertexShader='uniform mat4 floorProjection; varying vec4 floorCoord;\n'+shader.vertexShader;
-    shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nfloorCoord=floorProjection*modelMatrix*vec4(position,1.);');
-    shader.fragmentShader='uniform sampler2D floorReflection; uniform float floorStrength; varying vec4 floorCoord;\n'+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','vec3 reflected=texture2DProj(floorReflection,floorCoord).rgb;\nfloat sheen=floorStrength*(.12+.24*pow(1.-abs(dot(normal,geometryViewDir)),3.));\noutgoingLight=mix(outgoingLight,reflected,sheen);\n#include <opaque_fragment>');
-  };
+  officeFloor=put(scene,plane,honedMarble(28,24),0,0,0);
+  officeFloor.material.color.multiplyScalar(1.65);
+  officeFloor.rotation.x=-PI/2;officeFloor.scale.set(28,24,1);officeFloor.receiveShadow=true;
   scene.add(ceiling,sky,marker);
   greenwich();
   // Backlit screen cloth. Mip-filter irregular yarns, not a repeating mesh.
@@ -260,6 +130,7 @@ function architecture(){
       continue;
     }
     if(side<2){
+      exteriorPanes(wall,0,w,.72,3.92);
       box(0,.34,0,w,.68,.15,plaster,wall);box(0,.7,0,w,.06,.36,metal,wall);
       for(let j=0;j<=w/2;j++)box(-w/2+2*j,2.3,0,.068,3.25,.12,graphite,wall);
       for(const y of [1.08,3.33,3.92])box(0,y,0,w,.055,.11,graphite,wall);
@@ -308,19 +179,21 @@ function architecture(){
 function furnish(){
   architecture();
   buildHall();
+  hallFloor.material.map.repeat.multiplyScalar(.5);
   const shared=blockers;
+  const screen=canvas(1024,576,drawMakerPortal);
   for(const [index,info] of directory.entries()){
     area=new T.Group();area.name=info.name;scene.add(area);
     blockers=shared.slice();desks=[];
     suites.push({area,blockers,desks});
-    furnishSuite(area,index);
+    furnishSuite(area,index,screen);
+    if(index===0){renderer.compile(scene,camera);renderer.getContext().flush()}
   }
   area=scene;
 }
-function furnishSuite(scene,index){
-  const deskMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.67}),screen=workstationScreen(index);
-  // Detail layer 1 is for direct viewing. The reflected camera and its
-  // shadow pass use layer 2 silhouettes instead of 24 sets of keycaps, etc.
+function furnishSuite(scene,index,screen){
+  const deskMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.67});
+  // Layer 2 substitutes silhouettes for detailed desks on distant floors.
   camera.layers.enable(1);
   const silhouettes=new T.Group(),needle=new T.BufferGeometry();
   scene.add(silhouettes);
@@ -399,6 +272,7 @@ function furnishSuite(scene,index){
     }
   }
   function chair(x,z,dir){
+    seating.seats.push({x,z,angle:dir>0?PI:0,height:.553,level:index});
     block(x,z,.58,.52,.553);
     block(x,z+.28*dir,.51,.15,1.305);
     for(const sign of [-1,1])block(x+sign*.29,z,.06,.28,.724);
@@ -416,7 +290,7 @@ function furnishSuite(scene,index){
     const display=put(scene,plane,new T.MeshBasicMaterial({map:screen}),x-.355*c-.096*s,1.223,z+.355*s-.096*c,angle);
     display.scale.set(.696,.381,1);
     const number=desks.length+1;
-    const paper=canvas(420,594,(c,w,h)=>{
+    const paper=suites[0].desks[number-1]?.sheet.material.map??canvas(420,594,(c,w,h)=>{
       c.fillStyle=light('yellow',.98).getStyle();c.fillRect(0,0,w,h);
       c.fillStyle=ink.getStyle();c.textAlign='center';c.textBaseline='middle';c.font='500 220px sans-serif';c.fillText(String(number),w/2,h*.52);
     });
@@ -426,13 +300,7 @@ function furnishSuite(scene,index){
     sheet.name='Taped A4 · '+number;sheet.scale.set(.21,.297,1);
     sheet.layers.set(1);
     for(const y of [1.072,1.368])box(x+.38*c,y,z-.378*c,.086,.027,.002,light('yellow',.64));
-    // A short, forward/downward cone cannot illuminate the next desk or
-    // shine through the divider into the opposite workstation.
-    const glow=new T.SpotLight(light('muted',.82),0,1.1,.9,1,2);
-    glow.position.set(display.position.x+s*.045,1.24,display.position.z+c*.045);
-    glow.target.position.set(display.position.x+s*.38,.78,display.position.z+c*.38);
-    scene.add(glow,glow.target);
-    const desk={number,sheet,screen:display,light:glow,awake:false,glow:0,origin:new T.Vector3(x,0,z),angle,
+    const desk={number,sheet,screen:display,awake:false,glow:0,origin:new T.Vector3(x,0,z),angle,
       x:x+.623*c+.196*s,z:z-.623*s+.196*c,nx:s,nz:c};
     desks.push(desk);setDeskGlow(desk,0);
     // The two row directions are 0 and π. Keep the desktop, drawers,
@@ -682,7 +550,9 @@ function furnishSuite(scene,index){
   for(const x of [-12.5,12.5])for(const z of [-10.7,-5.8,5.8,10.7])plant(x,z,1.55);
   furnishLanding(index,plant);
   for(const {parent,g,mat,items} of batches.values()){
-    const mesh=new T.InstancedMesh(g,mat,items.length);
+    const finish=mat===solid&&(parent===ceiling||walls.includes(parent))?paint:
+      g===geometry[13]||g===geometry[14]?laminate:mat;
+    const mesh=new T.InstancedMesh(g,finish,items.length);
     items.forEach(([matrix,c],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c)});
     const detail=g===geometry[13]||g===needle||g===tuft;
     if(detail)mesh.layers.set(1);

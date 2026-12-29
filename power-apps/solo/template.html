@@ -4,12 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Greenwich Office</title>
-<meta name="description" content="Opening Shift: a solo challenge across four floors of Greenwich Office.">
+<meta name="description" content="Explore four floors of Greenwich Office, visit the museum and play games from any Dell.">
 <link rel="icon" href="./icon.svg">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
   canvas { display: block; }
-  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; font-size: 20px; pointer-events: none; }
   .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
   .screen.show { display: grid; }
   .screen > div { padding: 28px 44px; border-radius: 14px; background: color-mix(in srgb, var(--background) 88%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
@@ -20,21 +19,19 @@
   .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
   #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
   body{touch-action:none;user-select:none;font:14px system-ui,sans-serif}
-  [hidden],#hud{display:none!important}
+  [hidden],body:not(.playing) #challenge{display:none!important}
   button{font:inherit;cursor:pointer;min-height:42px;padding:0 15px;border:1px solid color-mix(in srgb,var(--foreground) 35%,transparent);border-radius:6px;color:var(--foreground);background:color-mix(in srgb,var(--background) 91%,transparent)}
   button:hover,button:focus-visible{border-color:var(--accent)}
-  #title{background:linear-gradient(90deg,color-mix(in srgb,var(--background) 94%,transparent),color-mix(in srgb,var(--background) 74%,transparent) 45%,transparent 57%);place-items:center start;text-align:left;padding-left:6vw}
-  #title>div{border:none;padding:0;background:none;max-width:40vw}
-  #title h1{font:600 clamp(33px,5vw,82px)/1.04 system-ui;letter-spacing:-.04em;color:var(--foreground);margin:.22em 0 .38em}
   #zone small{font:600 11px/1.4 monospace;letter-spacing:.14em;color:var(--accent)}
-  #title p,#paused p,#help table{font-size:14px;line-height:1.6}
-  #enter{margin:12px 0;background:var(--foreground);color:var(--background);font-weight:650;min-height:46px}
+  #paused p,#help table{font-size:14px;line-height:1.6}
+  #paused h1{font-size:clamp(28px,4vw,52px);letter-spacing:-.02em}
+  #help h1{font-size:32px}
   #panel{position:fixed;inset:14px 16px auto;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;gap:8px}
   #zone{border-radius:6px;background:color-mix(in srgb,var(--background) 90%,transparent);padding:9px 13px;font-weight:600}#zone small{display:block;font-size:10px;margin-bottom:2px}
   #fps{background:color-mix(in srgb,var(--background) 86%,transparent);color:var(--foreground);font:600 12px/1.4 monospace;font-variant-numeric:tabular-nums;border-radius:5px;padding:7px 10px}
-  #pause{pointer-events:auto}
+  #pause{pointer-events:auto;margin-left:auto;background:#172326e8}
   #location,#destinations{position:fixed;left:50%;transform:translateX(-50%);white-space:nowrap;background:#1d2225ed;color:#fff5df;border:1px solid #b89d7259;border-radius:6px;padding:8px 12px;font-size:13px}
-  #location{top:14px;font-weight:600;letter-spacing:.045em}
+  #location{top:14px;font-weight:600;letter-spacing:.045em;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
   #destinations{top:58px;display:flex;gap:7px;pointer-events:auto}
   /* Use the actual car buttons. Retain a keyboard and screen-reader alternative. */
   @media(min-height:740px) and (min-width:360px){
@@ -42,7 +39,7 @@
   }
   #destinations button{min-width:46px;min-height:46px;background:#40372f;color:#ffefd3;font-weight:600;border-color:#baa078}
   #destinations button:disabled{background:#d2b788;color:#201c16}
-  @media(max-width:640px){#location{top:12px;font-size:11px;padding:7px}#zone{display:none}#destinations{top:54px}}
+  @media(max-width:640px){#location{top:12px;font-size:11px;padding:7px;max-width:60vw}#zone{display:none}#destinations{top:54px}}
   #terminal{box-sizing:border-box;position:fixed;inset:12px auto auto 12px;margin:0;width:min(520px,100vw - 24px);max-height:calc(100dvh - 24px);padding:16px;background:color-mix(in srgb,var(--background) 97%,transparent);color:var(--foreground);border:1px solid var(--muted);border-radius:8px;font:14px/1.5 monospace;touch-action:pan-y;user-select:text}
   #terminal::backdrop{background:color-mix(in srgb,var(--background) 30%,transparent)}
   #terminal header,#terminal form{display:flex;align-items:center;gap:10px;color:var(--accent)}
@@ -54,15 +51,16 @@
   #help p{font-size:14px}
   #pad{position:fixed;bottom:23px;left:24px;width:106px;height:106px;display:none;border-radius:50%;background:color-mix(in srgb,var(--background) 55%,transparent);border:1px solid var(--foreground);touch-action:none;pointer-events:auto}
   #pad span{display:block;width:42px;height:42px;background:var(--foreground);border-radius:100%;margin:32px;pointer-events:none}
-  #use-desk{position:fixed;right:24px;bottom:24px;min-height:48px;pointer-events:auto}
+  #use-desk,#seat{position:fixed;right:24px;bottom:24px;min-height:48px;pointer-events:auto}
+  #panel:has(#use-desk:not([hidden])) #seat{bottom:80px}
   #turn-controls{position:fixed;right:16px;bottom:90px;display:none;gap:6px;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end;width:168px}
   #turn-controls button{font-size:12px;min-height:44px;padding:0 12px}
   #turn-controls #jump{width:100%;background:color-mix(in srgb,var(--background) 86%,var(--accent));font-size:14px}
-  #tip{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--background) 87%,transparent);padding:8px 13px;border-radius:5px;white-space:nowrap;font-size:12px}
+  #tip{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--background) 87%,transparent);padding:8px 13px;border-radius:5px;white-space:nowrap;font-size:11px;max-width:80vw;text-align:center}
   #paused button{margin:4px 0}
   .touch{display:none} @media(pointer:coarse){#pad,.touch{display:block}#turn-controls{display:flex}.keys,#tip{display:none}}
   @media(pointer:coarse){#zone{display:none}#pause,#switch-character,#terminal button{min-height:44px}}
-  @media(max-width:640px){#panel{inset:8px 8px auto}#zone{padding:6px 9px;font-size:12px}#zone small{font-size:9px}#tip{font-size:11px;white-space:normal;width:fit-content;max-width:85vw}#title{background:linear-gradient(0deg,var(--background),transparent 46%);place-items:end center;text-align:center;padding:0 6px 3vh}#title>div{max-width:none}#title h1{margin:.08em 0}#title p{font-size:12px;margin:4px 0}#enter{margin:6px 0}.screen h1{font-size:30px}.screen>div{padding:14px}#help table{border-spacing:6px}#terminal{font-size:12px}}
+  @media(max-width:640px){#panel{inset:8px 8px auto}.screen h1{font-size:30px}.screen>div{padding:14px}#help table{border-spacing:6px}#terminal{font-size:12px}}
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
      three.min.js beside the games, since a page opened from a file can load a
@@ -70,31 +68,11 @@
 <script src="../three.min.js"></script>
 </head>
 <body>
-<div id="hud"><span id="score">0</span><span class="dim">BEST <span id="best">—</span></span></div>
-
-<div id="title" class="screen show"><div>
-  <p class="edition">THE SOLO EDITION / OPENING SHIFT</p>
-  <h1>Greenwich Office</h1>
-  <p>Bring the building to life before the working day begins.</p>
-  <p>Wake a Dell on each of the four floors, then return<br>to reception. Eight minutes. One opening shift.</p>
-  <p class="keys">WASD move · Drag to look · E interact<br>Shift run · Space jump · F floor plan · P pause</p>
-  <p class="touch">Thumbstick to walk · Drag to look · Tap Scan pass at the glass doors · Menu to cycle Kestrel, Home and Field</p>
-  <button id="enter" disabled>Start opening shift →</button>
-  <button id="relay-enter" disabled>Explore without a timer</button>
-  <p id="shift-loading" role="status">Preparing the office…</p>
-  <p class="dim">Entirely solo. No room, account setup or game server.</p>
-</div></div>
-<aside id="shift" hidden aria-label="Opening shift progress">
-  <header><span>OPENING SHIFT</span><time id="shift-clock">8:00</time></header>
-  <div id="shift-floors" aria-label="Floors restored"></div>
-  <strong id="shift-goal"></strong>
-  <p id="shift-route"></p>
-  <p id="shift-message" role="status" aria-live="polite"></p>
-</aside>
 <div id="panel" hidden><div id="zone"><small>KESTREL &nbsp; / &nbsp; 06</small></div>
 <span id="location" hidden></span><div id="destinations" role="group" aria-label="Lift destinations" hidden></div>
 <button id="pause" aria-keyshortcuts="P">Menu</button><span id="fps" hidden>… FPS</span>
-<div id="pad" aria-label="Walk"><span></span></div><div id="turn-controls"><button id="turn-left" aria-keyshortcuts="Z">Turn left</button><button id="turn-right" aria-keyshortcuts="X">Turn right</button><button id="jump" aria-keyshortcuts="Space">Jump</button></div><button id="use-desk" aria-keyshortcuts="E" hidden><span class="keys">E · </span><span id="use-label">Wake Dell</span></button><div id="tip">Shift run · Space jump ×2 · V switch · Z/X turn · F plan · C close-up · ` terminal · Esc menu</div></div>
+<button id="seat" aria-keyshortcuts="R" hidden>R · Sit</button>
+<div id="pad" aria-label="Walk"><span></span></div><div id="turn-controls"><button id="turn-left" aria-keyshortcuts="Z">Turn left</button><button id="turn-right" aria-keyshortcuts="X">Turn right</button><button id="jump" aria-keyshortcuts="Space">Jump</button></div><button id="use-desk" aria-keyshortcuts="E" hidden><span class="keys">E · </span><span id="use-label">Wake Dell</span></button><div id="tip">E interact · R sit · Shift run · Space jump ×2 · F plan · C close-up · ` FPS</div></div>
 
 <dialog id="terminal" aria-labelledby="terminal-title">
   <header><strong id="terminal-title">Greenwich Office / Debug terminal</strong><button id="terminal-close">Close</button></header>
@@ -104,33 +82,26 @@
 
 <div id="paused" class="screen"><div>
   <h1>PAUSED</h1>
-  <button id="resume">Resume</button> <button id="restart">Restart shift</button>
+  <button id="resume">Resume</button> <button id="restart">Return to entrance</button>
   <p><button id="switch-character" aria-keyshortcuts="V">Switch to Bryce Home</button></p>
   <p><button id="plan">Floor plan</button> <button id="view">Close up</button></p>
   <p><button id="controls">Controls</button> <button id="audio">Sound on</button></p>
   <p><button id="debug">Debug terminal</button></p>
   <p><button id="relay-toggle" aria-pressed="false">Relay encounter off</button></p>
-  <p>The clock stops while you pause or leave this window.</p>
-</div></div>
-
-<div id="over" class="screen"><div>
-  <h1 id="over-title">GAME OVER</h1>
-  <p id="over-detail"></p>
-  <p id="over-best" class="key"></p>
-  <button id="shift-again">Play again</button>
-  <button id="shift-explore">Explore freely</button>
+  <p>Desk games pause while you’re away.</p>
 </div></div>
 
 <div id="help" class="screen"><div>
   <h1>CONTROLS</h1>
   <table>
     <tr><td class="key">WASD / arrows</td><td>Walk · Shift to run</td></tr>
-    <tr><td class="key">V</td><td>Cycle Kestrel, Bryce Home and Bryce Field</td></tr>
+    <tr><td class="key">V</td><td>Cycle looks or customise at a Dell</td></tr>
+    <tr><td class="key">R</td><td>Sit or stand</td></tr>
     <tr><td class="key">Drag</td><td>Look around</td></tr>
     <tr><td class="key">Z / X</td><td>Quarter-turn left / right · walk to cancel</td></tr>
     <tr><td class="key">Space</td><td>Jump onto furniture · double jump while running to clear a row</td></tr>
     <tr><td class="key">F / C</td><td>Floor plan / close up</td></tr>
-    <tr><td class="key">`</td><td>Debug terminal · type help</td></tr>
+    <tr><td class="key">`</td><td>Show or hide FPS</td></tr>
     <tr><td class="key">E</td><td>Scan at the glass doors, call the lift or use a Dell</td></tr>
     <tr><td class="key">Tap / E</td><td>Inspect exhibits, pour espresso or print. Tap a statue to focus, then pinch or scroll to zoom. Walk away to return.</td></tr>
     <tr><td class="key">G / 1 / 2 / 3</td><td>Choose a floor inside the lift</td></tr>
@@ -140,7 +111,7 @@
   </table>
   <p class="touch">Thumbstick to walk. Drag to look. Push the stick fully and tap Jump twice to clear a row. Open Menu to switch characters, change the view or use the terminal. Stop near a Dell and tap to press its switch.</p>
   <p>In the lobby, face the office for the lift on your left and stairs on your right.<br>On the stairs, cross the landing and double back.</p>
-  <p>Opening shift: wake one Dell per floor, then return to reception on G.<br>Use E at the glass doors to scan your pass. The lift is left; the stairs are right.<br>The arrow points to the nearest unpowered desk on this floor.</p>
+  <p>Press E to wake a Dell, then E again to use it. Use arrows and Enter or click.<br>Escape leaves the computer. Return to any Dell to stop a game.<br>Find the riverside exits on either side of ground-floor reception.</p>
   <button id="help-close">Back</button>
   <p class="dim keys">Press any key to close</p>
 </div></div>
@@ -159,15 +130,13 @@ const PALETTE = themed({
   background: '#172326', foreground: '#f0e9d8', accent: '#d3b883', muted: '#526465',
   red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
 });
-const BEST_IS = 'higher';                 // 'lower' for times and move counts: then only a won round can set it
-const formatScore = value => Math.floor(value).toLocaleString();
 const KEY_REPEAT = false;                 // true: a held move key repeats, for cursors on boards and cards
 
 // =============================================================================
 // THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
 // the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
 // FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
-// score, best, state, shake, $. Names starting with _ are the frame's alone.
+// state, shake, $. Names starting with _ are the frame's alone.
 // =============================================================================
 
 // omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
@@ -211,7 +180,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 } catch (error) {
-  for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
+  for (const screen of document.querySelectorAll('.screen')) screen.remove();
   document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1>NO 3D</h1><p>This game needs WebGL, and the browser could not start it on this computer.</p><p class="dim"></p></div></div>');
   document.querySelector('.screen .dim').textContent = error.message;
   throw error;
@@ -226,7 +195,7 @@ sizeScene();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.domElement.tabIndex = -1; // Let the start buttons focus the game inside an iframe.
+renderer.domElement.tabIndex = -1; // Focus the game inside the Power Apps iframe.
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -280,16 +249,17 @@ addEventListener('resize', () => {
 // Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
 // frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
 const ACTIONS = {
+  seat:['KeyR'],
   fast:['ShiftLeft','ShiftRight'], turnL:['KeyZ'], turnR:['KeyX'], zoom:['KeyC'], interact:['KeyE'], plan:['KeyF'], jump:['Space'], character:['KeyV'],
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
-  action: ['Space', 'Enter'], pause: ['Escape', 'KeyP'], leave: ['KeyQ'], mute: ['KeyM'], help: ['Slash'],
+  pause: ['Escape', 'KeyP'], mute: ['KeyM'], help: ['Slash'],
 };
 const _held = new Set(), _pressed = new Set(), _stepPressed = new Set();
 let _inStep = false;
 const isHeld = action => ACTIONS[action].some(code => _held.has(code));
 const wasPressed = action => ACTIONS[action].some(code => (_inStep ? _stepPressed : _pressed).has(code));
 addEventListener('keydown', event => {
-  if(event.ctrlKey||event.metaKey||event.altKey)return;
+  if(state==='computer'||event.ctrlKey||event.metaKey||event.altKey)return;
   if(event.target.closest?.('button,input,select,textarea')&&state!=='terminal')return;
   if (state === 'terminal') {
     if (event.code === 'Backquote' || event.code === 'Escape') {
@@ -298,9 +268,12 @@ addEventListener('keydown', event => {
     }
     return;
   }
-  if (event.code === 'Backquote' && state === 'playing' && !shiftRun.active) {
+  if (event.code === 'Backquote' && state === 'playing') {
     event.preventDefault();
-    if (!event.repeat) openTerminal();
+    if (!event.repeat) {
+      $('fps').hidden=!$('fps').hidden;
+      $('fps').textContent='… FPS';fpsStart=framesShown=0;
+    }
     return;
   }
   if (event.repeat && !_held.has(event.code)) return;
@@ -346,45 +319,56 @@ function toggleSound() {
 }
 
 const $ = id => document.getElementById(id);
-let state = 'title', score = 0, best = saved.get('best', null), shake = 0;
-let _helpFrom = 'title';
+let state = 'playing', shake = 0;
+let _helpFrom = 'playing';
 
 // =============================================================================
 // GAME_SOURCE
 
-// THE FRAME, PART TWO: screens, rounds and the loop. Keep it.
+// THE FRAME, PART TWO: screens and the loop.
 // =============================================================================
-$('best').textContent = best === null ? '—' : formatScore(best);
 
 function show(next) {
   _held.clear();_pressed.clear();_stepPressed.clear();_clicks.clear();_stepClicks.clear();
   state = next;
+  document.body.classList.toggle('playing',next==='playing');
   if (next === 'playing') renderer.domElement.focus({preventScroll:true});
   if (next !== 'playing') stopCue();
-  for (const id of ['title', 'paused', 'over', 'help']) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
+  for (const id of ['paused', 'help']) $(id).classList.toggle('show', id === next);
 }
 
-function startRound() {
+function enterOffice() {
   stopCue();
-  reset();
-  resetShift();
-  _stepPressed.clear();               // the key that started the round is not its first move
-  _stepClicks.clear();
+  seating.reset();
+  challenges.reset();
   show('playing');
+  reset();
 }
 
-function endRound(won, { title, detail } = {}) {
-  if (state !== 'playing') return;
-  // A first round that scored nothing sets no best worth cheering.
-  const isBest = won && (BEST_IS === 'lower' ? best === null || score < best : score > (best ?? 0));
-  if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
-  $('over-title').textContent = title ?? (won ? 'YOU WIN' : 'GAME OVER');
-  $('over-detail').textContent = detail ?? `Score ${formatScore(score)}`;
-  $('over-best').textContent = best === null ? '' : `${isBest ? 'New best' : 'Personal best'}: ${formatScore(best)}`;
-  show(won ? 'won' : 'over');
+// Only undo pauses caused by leaving the tab, never a deliberate pause.
+let away=false;
+function suspend(){
+  if(state!=='playing')return;
+  away=true;show('paused');
 }
-
-for (const line of document.querySelectorAll('.leave')) line.hidden = history.length <= 1;
+function resume(){
+  if(!away||document.hidden)return;
+  away=false;
+  if(state==='paused'){_clock.getDelta();show('playing')}
+}
+addEventListener('blur',suspend);
+addEventListener('focus',resume);
+document.addEventListener('visibilitychange',()=>document.hidden?suspend():resume());
+surface.addEventListener('pointercancel',()=>{
+  drag=null;stick.set(0,0);_held.clear();
+});
+surface.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();away=false;show('paused');
+  $('paused').querySelector('h1').textContent='Graphics paused';
+});
+surface.addEventListener('webglcontextrestored',()=>{
+  $('paused').querySelector('h1').textContent='PAUSED';
+});
 
 // The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.
 const STEP = 1 / 120, _clock = new THREE.Clock();
@@ -399,9 +383,6 @@ function frame() {
   } else if (wasPressed('help')) {
     _helpFrom = state;
     show('help');
-  } else if (state === 'title' || state === 'over' || state === 'won') {
-    const kept = typeof screenInput === 'function' && [..._pressed].some(code => screenInput(code));
-    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
   } else if (state === 'paused') {
     if (wasPressed('pause')) show('playing');
   } else if (wasPressed('pause')) {
@@ -411,7 +392,7 @@ function frame() {
     for (let steps = 0; _accumulator >= STEP && steps < 12 && state === 'playing'; steps++) {
       _inStep = true;
       update(STEP);
-      stepShift(STEP);
+      if(state==='playing')challenges.step(STEP);
       _inStep = false;
       _stepPressed.clear();
       _stepClicks.clear();
@@ -424,21 +405,19 @@ function frame() {
 
   roomTone();
   if (typeof draw === 'function') draw(dt, _accumulator / STEP);
-  drawShift();
-  $('score').textContent = formatScore(score);
   shake = Math.max(0, shake - dt);
   const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
   camera.position.x += shakeX;
   camera.position.y += shakeY;
-  renderer.render(scene, camera);
+  renderSoloOffice();
   camera.position.x -= shakeX;
   camera.position.y -= shakeY;
 }
 
 build();
-initShift();
+wardrobe.init();
 if (typeof resized === 'function') resized();
-reset();
+enterOffice();
 renderer.setAnimationLoop(frame);
 </script>
 </body>

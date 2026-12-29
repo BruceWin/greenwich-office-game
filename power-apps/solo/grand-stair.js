@@ -1,11 +1,11 @@
 function fitGrandStair(){
-  const champagne=brass.clone().lerp(stone,.52),shadow=bronze.clone().multiplyScalar(.42);
+  const champagne=brass.clone().lerp(stone,.52);
   const rise=half/12,going=(stairStart-landing)/12;
-  const marble=hallMarble(8,6),metal=trim.clone(),timber=new T.MeshStandardMaterial({roughness:.36});
+  const marble=honedMarble(8,6),metal=trim.clone(),timber=new T.MeshStandardMaterial({roughness:.36});
   marble.roughness=.34;
   const glass=glazing.clone();glass.opacity=.13;glass.forceSinglePass=true;
 
-  // One indexed surface per finish, shared by the three independently culled runs.
+  // One indexed surface per finish, shared by the three stacked runs.
   const surfaces=new Map();
   function face(mat,points,tint,uv=[]){
     if(!surfaces.has(mat))surfaces.set(mat,{xyz:[],rgb:[],uv:[],index:[]});
@@ -29,14 +29,13 @@ function fitGrandStair(){
         face(mat,span(left,right,a,y+h,b,y+top),tint,
           mat===marble?[u,p,u+.242,p,u+.242,q,u,q]:[]);
       }
+      // Light inlays on both faces mark each dark tread from either direction.
       strip(marble,stone,0,-rise,0,-.052);
-      strip(metal,shadow,0,-.052,0,-.04);
+      strip(metal,champagne,0,-.052,0,-.04);
       strip(marble,white,0,-.04,0,-.006);
       strip(marble,white,0,-.006,.006,0);
       strip(marble,white,.006,0,.032,0);
-      strip(metal,champagne,.032,0,.04,0);
-      strip(metal,bronze,.04,0,.057,0);
-      strip(metal,champagne,.057,0,.065,0);
+      strip(metal,champagne,.032,0,.065,0);
       strip(marble,white,.065,0,going,0);
     }
     // A satin soffit sits up inside the two bronze stringers. Keep its
@@ -62,6 +61,16 @@ function fitGrandStair(){
   face(metal,span(west,east,12,half-.16,12,half-.028),bronze);
   face(metal,span(west,east,12,half-.028,12,half),champagne);
 
+  // Keep the lining proud of the cut ceiling panels to avoid coplanar
+  // faces at the turn. The east window bay needs a soffit as well.
+  const front=12.005,back=stairStart-.005;
+  for(const [bottom,top,tint] of [[4,4.078,bronze],[4.078,4.102,champagne],[4.102,storey,stone]]){
+    for(const z of [front,back])face(metal,span(west,east,z,bottom,z,top),tint);
+    for(const x of [west+.005,east-.005])face(metal,[[x,bottom,front],[x,top,front],
+      [x,top,back],[x,bottom,back]],tint);
+  }
+  face(metal,span(east-.005,14,12,4,stairStart,4),stone);
+
   // Sweep the shoe, laminated glass, cap channel and eased walnut grip on
   // exactly the same stations. The inner return stays inside the blocked spine.
   for(const inner of [false,true]){
@@ -80,9 +89,11 @@ function fitGrandStair(){
     function sweep(mat,tint,profile){
       for(let i=1;i<path.length;i++){
         const a=path[i-1],b=path[i];
+        // A cast champagne elbow joins the two sloping walnut grips at the turn.
+        const elbow=inner&&mat===timber&&i>1&&i<path.length-1;
         for(let j=0;j<profile.length;j++){
           const p=profile[j],q=profile[(j+1)%profile.length];
-          face(mat,[a(...p),b(...p),b(...q),a(...q)],tint);
+          face(elbow?metal:mat,[a(...p),b(...p),b(...q),a(...q)],elbow?champagne:tint);
         }
       }
       for(const end of [path[0],path.at(-1)])face(mat,profile.map(p=>end(...p)),champagne);
@@ -115,4 +126,9 @@ function fitGrandStair(){
   for(let i=0;i<directory.length-1;i++){
     const copy=run.clone();copy.position.y=i*storey;stairs.add(copy);
   }
+
+  // Only the ground slab and roof span the entire well.
+  const depth=stairStart-12,centre=12+depth/2;
+  box(spine,-.2,centre,5,.4,depth,stone,stairs,trim);
+  box(spine+.5,(directory.length-1)*storey+4.2,centre,6,.4,depth,stone,stairs,trim);
 }

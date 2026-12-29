@@ -1,4 +1,4 @@
-// Extend the floor signs' Roman alphabet with the PvP case lettering.
+// Extend the floor signs' Roman alphabet with the museum case lettering.
 // Each inner contour is a solid island in the cut, including both bowls of B.
 const caps={...floorCaps,
   A:[[[0,0],[0,5],[10,7],[48,101],[56,101],[94,7],[104,5],[104,0],[64,0],[64,5],[75,7],[65,33],[29,33],[19,7],[30,5],[30,0]],[[32,41],[62,41],[47,80]]],
@@ -8,12 +8,17 @@ const caps={...floorCaps,
   P:[[[0,0],[0,5],[11,7],[11,93],[0,95],[0,100],[44,100],[79,100,79,72],[79,42,42,42],[28,42],[28,7],[41,5],[41,0]],[[28,50],[40,50],[60,50,60,72],[60,92,40,92],[28,92]]],
   W:[[[0,100],[37,100],[37,95],[28,93],[51,26],[69,78],[63,93],[54,95],[54,100],[91,100],[91,95],[80,93],[103,26],[125,93],[115,95],[115,100],[145,100],[145,95],[135,93],[102,-1],[95,-1],[73,65],[50,-1],[43,-1],[10,93],[0,95]]],
   Y:[[[0,100],[41,100],[41,95],[30,93],[55,52],[80,93],[70,95],[70,100],[101,100],[101,95],[91,93],[60,43],[60,7],[72,5],[72,0],[31,0],[31,5],[43,7],[43,43],[11,93],[0,95]]],
+  X:[[[0,0],[0,5],[11,7],[43,51],[15,93],[4,95],[4,100],[43,100],[43,95],[33,93],[54,62],[77,93],[67,95],[67,100],[99,100],[99,95],[88,93],[60,54],[91,7],[102,5],[102,0],[61,0],[61,5],[72,7],[49,42],[24,7],[35,5],[35,0]]],
+  Z:[[[0,0],[0,7],[62,92],[24,92],[9,90,7,74],[2,74],[4,100],[85,100],[85,93],[23,8],[64,8],[79,10,82,29],[87,29],[84,0]]],
+  0:[[[36,-2],[3,-2,3,49],[3,102,36,102],[69,102,69,49],[69,-2,36,-2]],[[36,7],[51,7,51,49],[51,93,36,93],[21,93,21,49],[21,7,36,7]]],
   1:[[[2,0],[2,5],[20,8],[20,82],[1,78],[1,84],[32,101],[37,101],[37,8],[54,5],[54,0]]],
+  2:[[[2,0],[2,10],[47,60,48,77],[48,94,33,94],[17,94,8,77],[3,79],[9,102,35,102],[67,102,67,78],[67,55,23,15],[57,15],[64,30],[70,30],[65,0]]],
   3:[[[1,6],[1,21],[6,21],[14,6,29,6],[48,6,48,27],[48,48,20,48],[20,55],[44,57,44,77],[44,105,7,83],[4,88],[13,102,33,102],[62,102,62,79],[62,62,41,54],[66,50,66,28],[66,-2,28,-2],[12,-2,1,6]]],
   4:[[[0,26],[0,34],[47,101],[56,101],[56,36],[72,36],[72,26],[56,26],[56,7],[67,5],[67,0],[29,0],[29,5],[40,7],[40,26]],[[11,36],[40,36],[40,78]]],
   6:[[[60,102],[60,96],[24,87,20,53],[31,62,43,62],[69,62,69,32],[69,-2,35,-2],[2,-2,2,42],[2,92,60,102]],[[19,43],[18,6,36,6],[52,6,52,31],[52,66,19,43]]],
   7:[[[2,75],[5,100],[70,100],[70,94],[32,0],[17,0],[58,85],[15,85],[7,75]]],
   8:[[[20,49],[1,61,4,77],[5,102,36,102],[65,102,65,79],[65,64,47,54],[70,42,70,26],[70,-2,35,-2],[1,-2,1,23],[1,40,20,49]],[[27,45],[16,37,16,23],[16,6,35,6],[54,6,54,22],[54,33,27,45]],[[40,58],[52,66,52,78],[52,94,35,94],[19,94,19,79],[19,68,40,58]]],
+  '+':[[[0,42],[24,42],[24,66],[36,66],[36,42],[60,42],[60,30],[36,30],[36,6],[24,6],[24,30],[0,30]]],
   '-':[[[0,33],[0,45],[42,45],[42,33]]],'.':[[[0,0],[0,16],[16,16],[16,0]]],
 };
 caps[9]=caps[6].map(loop=>loop.map(row=>row.map((n,i)=>(i%2?100:71)-n)));
@@ -49,21 +54,285 @@ function inscription(name,width){
   return plate;
 }
 
-// The three collections are arranged in pairs by period, then a trio on 3.
+// Small, recognisable studies rather than a catalogue: each object has a
+// silhouette, working details and its own ceramic, metal or moulded finish.
+function galleryOrdinary(){
+  const cream=new T.MeshStandardMaterial({color:0xd7ccaf,roughness:.48,metalness:.03});
+  const black=new T.MeshStandardMaterial({color:0x24292b,roughness:.36,metalness:.08});
+  const rubber=new T.MeshStandardMaterial({color:0x12191b,roughness:.81});
+  const chrome=new T.MeshStandardMaterial({color:0xa5b8b6,roughness:.24,metalness:.82});
+  const gold=new T.MeshStandardMaterial({color:0xc69c55,roughness:.32,metalness:.64});
+  const teal=new T.MeshStandardMaterial({color:0x396d68,roughness:.34,metalness:.12});
+  const red=new T.MeshStandardMaterial({color:0x9d4936,roughness:.38,metalness:.1});
+  const paper=new T.MeshStandardMaterial({color:0xefe5ce,roughness:.86});
+  const screen=new T.MeshStandardMaterial({color:0x263e36,roughness:.2,metalness:.1});
+  const keycap=new T.MeshStandardMaterial({color:0xb8aa8c,roughness:.61});
+  const aluminium=chrome.clone();aluminium.flatShading=true;
+  let object;
+  function part(geometry,material,x=0,y=0,z=0){
+    const mesh=new T.Mesh(geometry,material);mesh.position.set(x,y,z);object.add(mesh);return mesh;
+  }
+  function slab(material,x,y,z,w,h,d,r=.008){
+    const shape=new T.Shape(),a=w/2,b=h/2;
+    r=Math.min(r,w/4,h/4,d/4);
+    shape.moveTo(-a+r,-b);shape.lineTo(a-r,-b);shape.quadraticCurveTo(a,-b,a,-b+r);
+    shape.lineTo(a,b-r);shape.quadraticCurveTo(a,b,a-r,b);shape.lineTo(-a+r,b);
+    shape.quadraticCurveTo(-a,b,-a,b-r);shape.lineTo(-a,-b+r);shape.quadraticCurveTo(-a,-b,-a+r,-b);
+    return part(new T.ExtrudeGeometry(shape,{depth:d-2*r,bevelEnabled:true,bevelSize:r,
+      bevelThickness:r,bevelSegments:2,curveSegments:4}).translate(0,0,-d/2+r),material,x,y,z);
+  }
+  function disc(material,x,y,z,r,d,front=true,r2=r,sides=32){
+    let g=new T.CylinderGeometry(r2,r,d,sides);
+    if(material.flatShading){g=g.toNonIndexed();g.computeVertexNormals()}
+    return part(front?g.rotateX(PI/2):g,material,x,y,z);
+  }
+  function ring(material,x,y,z,r,t){return part(new T.TorusGeometry(r,t,6,48),material,x,y,z)}
+  function wire(material,points,r=.004){
+    return part(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p))),Math.max(16,points.length*4),r,6,false),material);
+  }
+  function feet(w,d){for(const x of [-w,w])for(const z of [-d,d])disc(rubber,x,.012,z,.022,.024,false)}
+  function badge(text,x,y,z,w,d,background='#24292b',ink='#ede8dc'){
+    const map=canvas(768,128,(c,cw,ch)=>{
+      c.fillStyle=background;c.fillRect(0,0,cw,ch);c.fillStyle=ink;
+      c.font='600 52px sans-serif';c.textAlign='left';c.textBaseline='middle';
+      c.fillText(text,20,ch/2,cw-40);
+    });
+    const face=part(new T.PlaneGeometry(w,d),new T.MeshStandardMaterial({map,roughness:.65}),x,y,z);
+    face.rotation.x=-PI/2;
+  }
+  const items=[];
+  function begin(name,date,note,pitch=0,computer=false){object=new T.Group();object.name=name;object.userData={date,note,pitch,computer};items.push(object)}
+
+  begin('Rotary telephone','1930s · Bakelite telephone','A number becomes a rhythm of electrical pulses.',.28);
+  feet(.19,.13);
+  const shell=slab(black,0,.068,0,.51,.11,.35,.025),vertices=shell.geometry.attributes.position;
+  for(let i=0;i<vertices.count;i++){
+    const taper=1-.2*clamp((vertices.getY(i)+.055)/.11,0,1);
+    vertices.setXYZ(i,vertices.getX(i)*taper,vertices.getY(i),vertices.getZ(i)*taper);
+  }
+  shell.geometry.computeVertexNormals();
+  disc(chrome,0,.13,.047,.117,.014,false);
+  disc(black,0,.141,.047,.105,.014,false);
+  disc(cream,0,.151,.047,.052,.007,false);
+  disc(gold,0,.156,.047,.035,.004,false);
+  for(let i=0;i<10;i++){
+    const a=(i/12+.10)*PI*2;
+    disc(cream,cos(a)*.081,.151,.047+sin(a)*.081,.017,.006,false);
+    disc(rubber,cos(a)*.081,.156,.047+sin(a)*.081,.011,.006,false);
+  }
+  slab(chrome,.095,.151,.12,.016,.018,.035,.003);
+  for(const s of [-1,1]){
+    slab(black,s*.169,.167,-.084,.036,.10,.05);
+    disc(black,s*.195,.231,-.085,.065,.065,false,.054);
+    disc(rubber,s*.195,.267,-.085,.046,.006,false);
+  }
+  wire(black,[[-.195,.24,-.085],[-.12,.279,-.085],[.12,.279,-.085],[.195,.24,-.085]],.023);
+  const cord=[];
+  for(let i=0;i<180;i++){const t=i/179;cord.push([-.25-.033*t+.01*cos(t*PI*36),.215-.18*t,-.09+.055*t+.01*sin(t*PI*36)])}
+  wire(rubber,cord,.003);
+
+  begin('Macintosh','1984 · Macintosh 128K','A screen, a mouse and a desktop for the rest of us.',.18,true);
+  feet(.145,.12);slab(cream,0,.307,-.025,.39,.57,.32,.02);
+  slab(black,-.015,.37,.143,.31,.255,.013,.015);
+  slab(screen,-.015,.37,.153,.282,.225,.018,.022);
+  slab(cream,-.015,.37,.164,.231,.174,.007,.014);
+  slab(screen,-.015,.366,.169,.212,.144,.003,.004);
+  // A tiny menu bar and document window, modelled rather than a decal.
+  slab(cream,-.015,.428,.172,.21,.009,.002,.0003);
+  slab(cream,-.025,.367,.172,.118,.091,.002,.0003);
+  for(let i=0;i<4;i++)slab(screen,-.025,.39-i*.015,.174,.088-i%2*.018,.003,.002,.0002);
+  slab(rubber,.055,.177,.14,.158,.012,.012,.002);
+  slab(chrome,.126,.177,.148,.014,.006,.006,.001);
+  for(let i=0;i<6;i++)slab(black,-.128+i*.009,.192,.14,.003,.04,.009,.001);
+  const rainbow=[0x5a8c53,0xd2ad48,0xc98239,0xad4c40,0x825d86,0x508493];
+  for(let i=0;i<6;i++)slab(new T.MeshStandardMaterial({color:rainbow[i],roughness:.6}),-.139,.145-i*.004,.141,.02,.004,.005,.001);
+  slab(cream,-.01,.042,.244,.43,.05,.17);
+  for(let row=0;row<4;row++)for(let col=0;col<13;col++)slab(keycap,-.19+col*.03,.073,.187+row*.031,.024,.012,.023,.002);
+  slab(keycap,-.035,.073,.306,.19,.012,.02,.002);
+  slab(cream,.277,.032,.215,.065,.044,.095,.012);slab(black,.277,.056,.198,.002,.002,.04,.0003);
+  wire(cream,[[.277,.027,.17],[.27,.025,.10],[.22,.026,.06],[.19,.026,.015]],.004);
+
+  begin('Moka pot','1933 · Stovetop coffee maker','Steam pressure carries water through ground coffee.');
+  disc(aluminium,0,.108,0,.09,.19,false,.065,8);
+  disc(black,0,.207,0,.069,.014,false,.069,8);
+  disc(aluminium,0,.302,0,.069,.177,false,.104,8);
+  disc(aluminium,0,.399,0,.105,.018,false,.03,8);
+  disc(black,0,.42,0,.021,.034,false,.017,8);
+  wire(black,[[.085,.37,0],[.16,.37,0],[.17,.32,0],[.12,.237,0],[.08,.23,0]],.016);
+  wire(chrome,[[-.07,.29,0],[-.118,.33,0],[-.133,.39,0]],.018);
+  disc(chrome,0,.012,0,.088,.014,false,.088,8);
+
+  begin('Typewriter','1930s · Portable typewriter','Every letter leaves a small physical impression.',.24);
+  feet(.255,.16);slab(teal,0,.076,0,.66,.12,.4,.023);
+  slab(teal,0,.167,-.1,.60,.13,.17,.015);
+  slab(rubber,0,.235,-.116,.55,.043,.05);
+  disc(rubber,0,.233,-.105,.035,.58).rotation.y=PI/2;
+  disc(chrome,0,.234,-.105,.008,.69).rotation.y=PI/2;
+  for(const s of [-1,1]){
+    disc(chrome,s*.31,.234,-.105,.028,.034).rotation.y=PI/2;
+    disc(black,s*.34,.234,-.105,.035,.025).rotation.y=PI/2;
+  }
+  slab(paper,0,.291,-.143,.36,.13,.003,.001);
+  for(let i=0;i<4;i++)slab(black,-.018,.326-i*.012,-.14,.21-i%2*.035,.002,.002,.0002);
+  for(let row=0;row<4;row++)for(let col=0;col<10;col++){
+    const x=(col-4.5)*.049+(row%2)*.012,y=.14+row*.018,z=.163-row*.064;
+    disc(chrome,x,y,z,.019,.013,false);disc(black,x,y+.008,z,.015,.006,false);
+    slab(cream,x,y+.012,z,.006,.002,.007,.0003);
+  }
+  slab(black,0,.122,.205,.31,.016,.025,.003);
+  wire(chrome,[[-.31,.249,-.1],[-.37,.249,-.1],[-.37,.249,-.02]],.006);
+
+  begin('Twin lens camera','1930s · Medium format camera','One lens frames the scene. The other records it.');
+  slab(black,0,.213,0,.225,.40,.185,.013);
+  slab(chrome,0,.21,.097,.21,.35,.016);
+  slab(rubber,0,.21,.11,.193,.326,.012);
+  for(const y of [.159,.293]){
+    disc(chrome,0,y,.124,.063,.023);disc(black,0,y,.141,.053,.024);
+    ring(chrome,0,y,.156,.042,.004);disc(screen,0,y,.159,.036,.005);
+    disc(chrome,-.011,y+.013,.163,.008,.002);
+  }
+  slab(black,0,.423,-.02,.20,.034,.14);
+  for(const s of [-1,1]){disc(chrome,s*.125,.28,-.01,.026,.03).rotation.y=PI/2;slab(gold,s*.086,.073,.12,.018,.016,.01)}
+  wire(black,[[-.117,.36,0],[-.16,.14,-.05],[-.13,.022,-.07],[.13,.022,-.07],[.16,.14,-.05],[.117,.36,0]],.009);
+
+  begin('Transistor radio','1950s · Portable transistor radio','Broadcast sound steps outside the sitting room.');
+  feet(.25,.065);slab(red,0,.183,0,.65,.33,.17,.021);
+  slab(cream,-.12,.185,.092,.34,.278,.012);
+  for(let row=0;row<15;row++)for(let col=0;col<17;col++)disc(black,-.27+col*.019,.058+row*.018,.1,.0033,.003,true,.0033,6);
+  slab(gold,.189,.273,.092,.188,.06,.014);
+  slab(black,.189,.273,.102,.168,.038,.006,.002);
+  for(let i=0;i<17;i++)slab(cream,.116+i*.009,.273,.106,.002,i%4?.012:.024,.002,.0002);
+  slab(red,.21,.273,.108,.003,.031,.002,.0002);
+  for(const y of [.108,.19]){disc(gold,.19,y,.105,.03,.021);disc(cream,.19,y,.12,.022,.009);slab(black,.19,y+.008,.126,.002,.015,.002,.0002)}
+  wire(black,[[-.23,.34,0],[-.23,.428,0],[.23,.428,0],[.23,.34,0]],.012);
+  wire(chrome,[[.27,.35,-.03],[.32,.57,-.03]],.003);
+
+  begin('Cassette recorder','1970s · Portable cassette recorder','A voice or a mixtape, ready to play again.',.48);
+  feet(.22,.13);slab(black,0,.086,0,.55,.14,.35,.016);
+  slab(chrome,0,.16,-.015,.51,.012,.29);
+  slab(black,-.105,.17,.01,.24,.009,.19);
+  slab(cream,-.105,.177,.012,.205,.005,.12,.004);
+  for(const x of [-.163,-.047]){
+    disc(black,x,.183,.012,.035,.006,false);disc(cream,x,.188,.012,.014,.006,false);
+    for(let i=0;i<6;i++){const a=i*PI/3;slab(cream,x+.023*cos(a),.187,.012+.023*sin(a),.008,.003,.008,.001)}
+  }
+  for(let i=0;i<16;i++)slab(black,.133,.17,-.119+i*.014,.17,.006,.004,.001);
+  for(let i=0;i<5;i++)slab(i===0?red:cream,-.165+i*.06,.15,.145,.047,.027,.035,.003);
+  wire(black,[[-.21,.055,.17],[-.21,.055,.23],[.21,.055,.23],[.21,.055,.17]],.011);
+
+  begin('ZX Spectrum 48K','1982 · Sinclair ZX Spectrum 48K','Rubber keys bring colour and sound to home computing.',.5,true);
+  feet(.24,.12);slab(black,0,.045,0,.64,.065,.34,.012);
+  for(let row=0;row<4;row++)for(let col=0;col<10;col++){
+    slab(rubber,-.271+col*.06,.086,.108-row*.053,.046,.022,.038,.005);
+    slab(cream,-.271+col*.06,.104,.108-row*.053,.013,.002,.006,.0003);
+  }
+  slab(black,0,.081,-.13,.60,.012,.045,.002);
+  badge('sinclair ZX Spectrum',-.065,.091,-.13,.40,.035);
+  for(let i=0;i<4;i++){
+    const mat=new T.MeshStandardMaterial({color:[0xa94d40,0xcaa343,0x538459,0x487c8e][i],roughness:.45});
+    slab(mat,.226+i*.015,.09,-.125,.014,.003,.04,.001).rotation.y=-.38;
+  }
+
+  begin('Desk fan','1950s · Oscillating desk fan','A small motor makes a summer afternoon bearable.');
+  slab(teal,0,.031,0,.28,.05,.23,.015);
+  disc(teal,0,.152,-.016,.032,.22,false,.025);
+  disc(teal,0,.394,-.046,.08,.14);
+  for(let i=0;i<3;i++){
+    const a=i*PI*2/3;
+    const blade=part(new T.SphereGeometry(1,20,12).scale(.065,.142,.009),gold,.075*sin(a),.394+.075*cos(a),.044);
+    blade.rotation.z=-a+.3;
+  }
+  for(const z of [.005,.081])for(const r of [.10,.155,.211])ring(chrome,0,.394,z,r,.003);
+  for(let i=0;i<24;i++){
+    const a=i*PI/12;
+    wire(chrome,[[.024*sin(a),.394+.024*cos(a),.094],[.21*sin(a),.394+.21*cos(a),.081],[.21*sin(a),.394+.21*cos(a),.005]],.0018);
+  }
+  disc(teal,0,.394,.101,.032,.02);disc(gold,0,.394,.113,.017,.004);
+  slab(cream,.07,.062,.06,.036,.012,.025,.003);
+
+  // The Sinclair trail adds a generation per floor. Keep the membrane,
+  // rubber-key and full-travel keyboards distinct, not just recoloured.
+  begin('Sinclair ZX80','1980 · Sinclair ZX80 · 1K RAM','A white kit-sized computer makes BASIC affordable.',.5,true);
+  const membrane=new T.MeshStandardMaterial({color:0x32618b,roughness:.66});
+  feet(.17,.10);slab(paper,0,.04,0,.45,.055,.32,.008);
+  slab(paper,0,.078,-.103,.45,.04,.11,.008);
+  for(let i=0;i<13;i++)slab(black,-.195+i*.032,.108,-.12,.018,.002,.055,.0004);
+  slab(cream,0,.078,.042,.397,.003,.189,.001);
+  for(let row=0;row<4;row++)for(let col=0;col<10;col++){
+    const x=-.177+col*.039,z=.108-row*.044;
+    slab(membrane,x,.082,z,.033,.003,.036,.001);
+    slab(paper,x,.085,z,.017,.001,.005,.0002);
+  }
+  badge('Sinclair ZX80',0,.108,-.066,.23,.024,'#efe5ce','#a53629');
+  for(const x of [-.12,0,.12])slab(black,x,.05,-.165,.044,.018,.013,.002);
+
+  begin('Sinclair ZX81','1981 · Sinclair ZX81 · 1K RAM','A tiny black wedge introduces a generation to coding.',.5,true);
+  feet(.15,.10);slab(black,0,.035,0,.40,.045,.31,.008);
+  slab(black,0,.069,-.097,.40,.035,.108,.008);
+  slab(paper,0,.069,.043,.353,.003,.19,.001);
+  for(let row=0;row<4;row++)for(let col=0;col<10;col++){
+    const x=-.158+col*.035,z=.110-row*.046;
+    slab(black,x,.073,z,.030,.003,.038,.0008);
+    slab(paper,x,.076,z,.014,.001,.005,.0002);
+    slab(red,x,.076,z-.012,.020,.001,.003,.0002);
+  }
+  badge('sinclair ZX81',.055,.096,-.103,.25,.039,'#24292b','#d9604b');
+  for(const x of [-.17,-.12,-.07])slab(chrome,x,.043,-.16,.014,.015,.012,.002);
+
+  begin('ZX Spectrum+','1984 · Sinclair ZX Spectrum+ · 48K','Hard keys and a space bar replace the rubber keyboard.',.5,true);
+  feet(.25,.12);slab(black,0,.042,0,.65,.06,.37,.012);
+  slab(black,0,.086,-.13,.65,.04,.11,.007);
+  for(let i=0;i<23;i++)slab(rubber,-.298+i*.026,.115,-.145,.009,.003,.07,.001);
+  for(let row=0;row<4;row++)for(let col=0;col<12;col++){
+    const x=-.282+col*.051,z=.092-row*.05;
+    slab(black,x,.083,z,.044,.025,.04,.003);
+    slab(keycap,x,.097,z-.004,.028,.004,.024,.002);
+    slab(paper,x,.102,z-.004,.011,.001,.004,.0002);
+  }
+  slab(keycap,-.013,.094,.151,.28,.023,.037,.004);
+  for(const x of [-.256,-.205,.205,.256])slab(keycap,x,.094,.151,.044,.023,.037,.003);
+  badge('sinclair ZX Spectrum+',-.08,.115,-.098,.38,.026);
+  for(let i=0;i<4;i++)slab(new T.MeshStandardMaterial({color:[0xa94d40,0xcaa343,0x538459,0x487c8e][i],roughness:.45}),.245+i*.014,.115,-.095,.013,.003,.029,.001);
+
+  begin('ZX Spectrum +2','1986 · Sinclair ZX Spectrum +2 · 128K','A built-in cassette deck keeps the tape beside the keys.',.5,true);
+  const grey=new T.MeshStandardMaterial({color:0x777c7b,roughness:.51,metalness:.05});
+  const hardKey=new T.MeshStandardMaterial({color:0x444c4c,roughness:.58});
+  feet(.34,.13);slab(grey,0,.053,0,.85,.082,.37,.014);
+  slab(grey,0,.111,-.13,.85,.04,.11,.007);
+  for(let row=0;row<4;row++)for(let col=0;col<12;col++){
+    const x=-.373+col*.043,z=.086-row*.049;
+    slab(hardKey,x,.105,z,.037,.028,.039,.003);
+    slab(paper,x,.124,z-.003,.010,.001,.004,.0002);
+  }
+  slab(hardKey,-.15,.114,.145,.25,.027,.038,.004);
+  for(const x of [-.374,-.331,.072,.115])slab(hardKey,x,.114,.145,.036,.027,.038,.003);
+  slab(black,.291,.101,-.006,.224,.012,.213,.007);
+  slab(screen,.291,.109,-.023,.179,.005,.116,.004);
+  for(const x of [.248,.334]){
+    disc(black,x,.113,-.023,.03,.005,false);
+    disc(chrome,x,.117,-.023,.011,.003,false);
+  }
+  for(let i=0;i<5;i++)slab(i===0?red:hardKey,.204+i*.043,.118,.124,.034,.024,.041,.003);
+  for(let i=0;i<26;i++)slab(hardKey,-.393+i*.031,.140,-.152,.009,.002,.057,.0005);
+  badge('sinclair ZX Spectrum +2',-.115,.140,-.101,.50,.029,'#777c7b','#f1eee3');
+  return [[items[0],items[1],items[9]],[items[2],items[3],items[10]],
+    [items[4],items[5],items[7]],[items[6],items[11],items[8],items[12]]];
+}
+
+// Retain the original stand centres and add cases in the open rear bays.
 let collection;
 function fitCollection(index){
-  if(!collection){
-    const [colt,m1911,browning]=galleryPistols();
-    const [enfield,garand,winchester]=galleryHeritage();
-    collection=[[colt,winchester],[m1911,garand],[browning,enfield],galleryService()];
-  }
+  collection??=galleryOrdinary();
   const exhibits=collection[index];
   collection[index]=null; // Retain only the merged exhibits after fitting.
   for(const [i,model] of exhibits.entries()){
-    const x=exhibits.length===2?(i?4.65:-4.65):[-6.65,-3.65,5.15][i];
+    const x=(index<3?[-4.65,4.65,0]:[-6.65,-3.65,5.15,.75])[i];
     const z=26.75,small=i===0&&index<3;
     const w=small?1.03:1.88,d=.68,top=small?1.94:2.03;
-    const stand=cutaway(x,z,w*.55),frame=new T.Group();
+    // Keep the complete exhibit present when the follow camera crosses
+    // behind the visitor, rather than treating it as cutaway furniture.
+    const stand=new T.Group(),frame=new T.Group();
+    stand.position.set(x,0,z);area.add(stand);
     stand.name='Vitrine · '+model.name;
     block(x,z,w,d,top);
     const champagne=brass.clone().lerp(stone,.52),ebony=bronze.clone().multiplyScalar(.21);
@@ -97,28 +366,40 @@ function fitCollection(index){
     // One low-iron cover. No printed panels on either viewing side.
     const cover=put(stand,cube,caseGlass,0,(top+1.15)/2,0);
     cover.scale.set(w-.034,top-1.22,d-.034);
-    const bounds=new T.Box3().setFromObject(model,true),span=bounds.getSize(new T.Vector3());
-    const centre=bounds.getCenter(new T.Vector3()),height=(top+1.14)/2;
-    stand.userData.exhibit={span,height};
-    model.position.sub(centre);model.position.y+=height;
-    frame.add(model);model.updateWorldMatrix(true,true);
-    // Support the actual underside at two points, including curved stocks.
-    const ray=new T.Raycaster(),up=new T.Vector3(0,1,0);
-    for(const side of [-1,1]){
-      let hit;
-      for(const fraction of [.24,.19,.13,.08]){
-        ray.set(new T.Vector3(span.x*side*fraction,1.186,0),up);
-        hit=ray.intersectObject(model,true)[0];if(hit)break;
-      }
-      if(!hit)continue;
-      const p=hit.point,h=p.y-1.186;
-      rail(p.x,1.186+h/2,0,.013,h,.023,champagne);
-      rail(p.x,p.y-.005,0,.026,.012,.043,ebony);
-      rail(p.x,1.19,0,.044,.008,.049,brass);
+    model.rotation.y=PI;
+    const bounds=new T.Box3().setFromObject(model,true),centre=bounds.getCenter(new T.Vector3());
+    // Rest everyday objects on the lining, not on rifle suspension cradles.
+    model.position.set(-centre.x,1.19-bounds.min.y,-centre.z);
+    const computer=model.userData.computer;
+    // Computers open on their keyboard side and fill the inspection view.
+    const span=computer?bounds.getSize(new T.Vector3()).add(new T.Vector3(.12,.16,.10)):new T.Vector3(w,top-.60,d);
+    stand.userData.exhibit={span,height:computer?1.19+(bounds.max.y-bounds.min.y)/2:(top+.60)/2,
+      pitch:model.userData.pitch,...(computer?{side:-1}:{})};
+    // Preserve the computers' printed badges outside the colour-only batch.
+    model.updateMatrix();
+    for(const detail of model.children.filter(mesh=>mesh.material.map)){
+      detail.applyMatrix4(model.matrix);stand.add(detail);
     }
-    // Merge the front plate with the case, outside the weapon's inspection bounds.
-    const plate=inscription(model.name,small?.91:1.66);
-    plate.position.set(0,.92,.332);frame.add(plate);
+    frame.add(model);model.updateWorldMatrix(true,true);
+    // Read the title and a short curatorial caption from either side.
+    const labelWidth=small?.91:1.66;
+    const texture=canvas(small?1024:1536,192,(c,cw,ch)=>{
+      c.fillStyle='#e5dbc3';c.fillRect(0,0,cw,ch);
+      c.fillStyle='#254b47';c.font='600 22px sans-serif';c.textAlign='center';
+      c.fillText('MUSEUM OF ORDINARY THINGS',cw/2,34);
+      c.fillStyle='#202a25';c.font='500 34px sans-serif';c.fillText(model.userData.date,cw/2,83);
+      c.font='32px Georgia,serif';
+      const words=model.userData.note.split(' '),lines=[''];
+      for(const word of words){const n=lines.length-1,next=lines[n]+(lines[n]?' ':'')+word;if(c.measureText(next).width>cw-70)lines.push(word);else lines[n]=next}
+      lines.forEach((line,j)=>c.fillText(line,cw/2,128+j*32));
+    });
+    const label=new T.MeshStandardMaterial({map:texture,roughness:.82});
+    for(const side of [-1,1]){
+      const plate=inscription(model.name,labelWidth);
+      plate.position.set(0,.96,side*.342);plate.rotation.y=side<0?PI:0;frame.add(plate);
+      const caption=put(stand,plane,label,0,.73,side*.346,side<0?PI:0);
+      caption.scale.set(labelWidth,.23,1);
+    }
     const display=new T.Mesh(caseGeometry(frame),steel);
     display.name=model.name;display.castShadow=display.receiveShadow=true;
     stand.add(display);
@@ -174,7 +455,7 @@ function inspectCase(event){
   }
   if(!choice)return false;
   const {x,z}=choice.position;
-  inspection={x,z,...choice.userData.exhibit,side:camera.position.z>z?1:-1,angle:0,tilt:.065};
+  inspection={x,z,side:camera.position.z>z?1:-1,...choice.userData.exhibit,angle:0,tilt:.065};
   if(inspection.portrait&&event){
     // Follow the picked sightline, even on the far side of a hand or visor.
     inspection.tilt=0;
